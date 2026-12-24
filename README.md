@@ -115,7 +115,10 @@ Nothing on the screen is selectable: every action is on a key.
 
 The lock screen shows a small lock, the volume (speaker icon and number) and the battery at the top, the whole cover edge to edge (240 px, uncropped) with a "Scroll to unlock" pill over its lower edge, then "title • artist" and a progress bar for the song.
 
-At power-on the name "KanOS" fades in for about 0.7 s before the library loads.
+At power-on the player shows the [start-up animation](#start-up-animation) from the card. Without that file
+the letters of "KanOS" fade in one after another over a growing line (about 0.6 s). One status
+line at the bottom then shows "Loading music..." and, during a scan, the number of songs found. A problem,
+such as a missing card file, is shown there for 2 seconds; without one the player goes straight on.
 
 The top bar of Home, All songs, Playlist and Settings shows the screen title and, from the left: play
 status (when a song is loaded), headphone gain (Lo or Hi), volume, Bluetooth and the battery. On a
@@ -224,6 +227,7 @@ next to your music:
 | `kanofw.lib` | 512 KB | The saved library. Without it every start rescans the card |
 | `kanofw.c1` | 6 KB | FLAC decoding on the second core. Without it FLAC still plays, on the first core |
 | `extra.fnt` | 4.5 MB | Japanese, Chinese, Korean, Cyrillic, Greek. Without it those show as `?` |
+| `kanofw.ani` | 3.7 MB | The [start-up animation](#start-up-animation). Without it the built-in one plays |
 
 ### Back to stock
 
@@ -262,7 +266,7 @@ checkout, `python tools\flasher.py` opens with the newest image in `out/` and th
 ## SD card
 
 - Music: FLAC, MP3, WAV or M4A (Apple Lossless, AAC) anywhere on a FAT16, FAT32 or exFAT card, up to 8 folders deep.
-- The four kanofw files go in the root (see [Install](#install)); `kanofw\extra.fnt` and `kanofw\kanofw.c1` also work.
+- The five kanofw files go in the root (see [Install](#install)); `kanofw\extra.fnt` and `kanofw\kanofw.c1` also work.
 - `extra.fnt` is rebuilt with `python tools\make_extra_font.py` (Roboto, Apache-2.0; Noto Sans CJK JP, OFL-1.1).
 - `kanofw.c1` must match the firmware's protocol version; a mismatched file is ignored and FLAC is decoded on the first core. Copy it again whenever a release notes a new protocol.
 
@@ -316,6 +320,22 @@ the cover, title, artist and the seek bar. Unlocking takes 18 wheel clicks in ei
 shows the progress and resets after 2.5 s without scrolling. After unlocking, the wheel does nothing
 until it has been still for 0.4 s, so the clicks left over from unlocking do not seek the song or
 move the list. The keys are listed under [Controls](#lock-screen-and-screen-off).
+
+## Start-up animation
+
+At power-on the player plays `kanofw.ani` from the root of the card. If the file is missing or damaged, the
+built-in KanOS intro plays instead. Hold OK to skip the animation. The bottom of the screen (rows 272
+to 303) then shows the loading status, over whatever the animation left there.
+
+To use your own GIF, animated WebP or picture (needs Python and `pip install pillow`):
+
+1. `python tools\make_boot_animation.py my.gif` writes `out\sdcard\kanofw.ani`.
+2. Copy that file to the root of the card and restart the player.
+
+It is scaled to fit 240 x 320 and plays at 20 frames per second (`--fps` changes that) for at most
+10 seconds. A full-screen animation takes about 3 MB per second; if the card or screen cannot keep up, it
+plays slower. Without a file name the tool makes the
+KanOS animation again. The installer never replaces a `kanofw.ani` that is already on the card.
 
 ## Settings screen
 
