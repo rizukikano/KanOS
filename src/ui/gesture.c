@@ -11,47 +11,49 @@ static bool debounce(Debounce *state, bool raw, uint32_t now_ms)
     return state->stable;
 }
 
-static Gesture on_press(ButtonGesture *button, uint32_t now_ms)
+static Gesture report(ButtonGesture *button, Gesture gesture)
 {
+    button->reported = true;
+    return gesture;
+}
+
+static Gesture on_press(ButtonGesture *button, uint32_t now_ms, bool triples)
+{
+    if (button->reported || now_ms - button->released_at > GESTURE_DOUBLE_MS) {
+        button->presses = 0;
+    }
     button->down = true;
-    button->hold_sent = false;
+    button->reported = false;
     button->pressed_at = now_ms;
-    if (button->tap_pending && now_ms - button->released_at <= GESTURE_DOUBLE_MS) {
-        button->tap_pending = false;
-        button->second_press = true;
-        return GESTURE_DOUBLE;
+    button->presses++;
+    if (button->presses == 3) {
+        return report(button, GESTURE_TRIPLE);
     }
-    return GESTURE_NONE;
+    return button->presses == 2 && !triples ? report(button, GESTURE_DOUBLE) : GESTURE_NONE;
 }
 
-static void on_release(ButtonGesture *button, uint32_t now_ms)
-{
-    button->down = false;
-    if (!button->second_press && !button->hold_sent) {
-        button->tap_pending = true;
-        button->released_at = now_ms;
-    }
-    button->second_press = false;
-}
-
-Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms)
+/* triples: a double press is reported only once a third press can no longer follow. Without triples
+   it is reported at the second press. */
+Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, bool triples)
 {
     bool down = debounce(&button->debounce, raw_down, now_ms);
     if (down && !button->down) {
-        return on_press(button, now_ms);
+        return on_press(button, now_ms, triples);
     }
     if (!down && button->down) {
-        on_release(button, now_ms);
+        button->down = false;
+        button->released_at = now_ms;
         return GESTURE_NONE;
     }
-    if (down && !button->second_press && !button->hold_sent &&
-        now_ms - button->pressed_at >= GESTURE_HOLD_MS) {
-        button->hold_sent = true;
-        return GESTURE_HOLD;
+    if (button->reported || button->presses == 0) {
+        return GESTURE_NONE;
     }
-    if (!down && button->tap_pending && now_ms - button->released_at > GESTURE_DOUBLE_MS) {
-        button->tap_pending = false;
-        return GESTURE_TAP;
+    if (down) {
+        bool held = button->presses == 1 && now_ms - button->pressed_at >= GESTURE_HOLD_MS;
+        return held ? report(button, GESTURE_HOLD) : GESTURE_NONE;
+    }
+    if (now_ms - button->released_at > GESTURE_DOUBLE_MS) {
+        return report(button, button->presses == 1 ? GESTURE_TAP : GESTURE_DOUBLE);
     }
     return GESTURE_NONE;
 }

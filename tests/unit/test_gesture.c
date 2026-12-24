@@ -6,15 +6,19 @@ typedef struct Timeline {
     uint32_t now;
     int taps;
     int doubles;
+    int triples;
     int holds;
+    bool waits_for_triple;
 } Timeline;
 
 static void run(Timeline *timeline, bool down, uint32_t milliseconds)
 {
     for (uint32_t step = 0; step < milliseconds; step += 2) {
-        Gesture gesture = button_gesture_update(&timeline->button, down, timeline->now);
+        Gesture gesture = button_gesture_update(&timeline->button, down, timeline->now,
+                                                timeline->waits_for_triple);
         timeline->taps += gesture == GESTURE_TAP;
         timeline->doubles += gesture == GESTURE_DOUBLE;
+        timeline->triples += gesture == GESTURE_TRIPLE;
         timeline->holds += gesture == GESTURE_HOLD;
         timeline->now += 2;
     }
@@ -49,6 +53,58 @@ static void two_quick_presses_are_one_double_and_no_tap(void)
     run(&t, false, 600);
     CHECK_EQ(t.doubles, 1);
     CHECK_EQ(t.taps, 0);
+}
+
+static void press(Timeline *timeline, int count)
+{
+    for (int index = 0; index < count; index++) {
+        run(timeline, true, 80);
+        run(timeline, false, 120);
+    }
+}
+
+static void three_quick_presses_are_one_triple_only(void)
+{
+    Timeline t = fresh();
+    t.waits_for_triple = true;
+    press(&t, 3);
+    run(&t, false, 600);
+    CHECK_EQ(t.triples, 1);
+    CHECK_EQ(t.doubles, 0);
+    CHECK_EQ(t.taps, 0);
+    press(&t, 1);
+    run(&t, false, 600);
+    CHECK_EQ(t.taps, 1);
+}
+
+static void a_double_waits_for_the_third_press(void)
+{
+    Timeline t = fresh();
+    t.waits_for_triple = true;
+    press(&t, 2);
+    CHECK_EQ(t.doubles, 0);
+    run(&t, false, 300);
+    CHECK_EQ(t.doubles, 1);
+    CHECK_EQ(t.triples, 0);
+    CHECK_EQ(t.taps, 0);
+    press(&t, 1);
+    run(&t, false, 600);
+    CHECK_EQ(t.taps, 1);
+    CHECK_EQ(t.doubles, 1);
+}
+
+static void without_triples_a_double_is_immediate_and_a_third_press_is_a_tap(void)
+{
+    Timeline t = fresh();
+    press(&t, 1);
+    run(&t, true, 40);
+    CHECK_EQ(t.doubles, 1);
+    run(&t, false, 120);
+    press(&t, 1);
+    run(&t, false, 600);
+    CHECK_EQ(t.doubles, 1);
+    CHECK_EQ(t.triples, 0);
+    CHECK_EQ(t.taps, 1);
 }
 
 static void two_slow_presses_are_two_taps(void)
@@ -152,6 +208,9 @@ int main(void)
     short_press_is_one_tap_after_the_double_window();
     two_quick_presses_are_one_double_and_no_tap();
     two_slow_presses_are_two_taps();
+    three_quick_presses_are_one_triple_only();
+    a_double_waits_for_the_third_press();
+    without_triples_a_double_is_immediate_and_a_third_press_is_a_tap();
     long_press_is_one_hold_and_no_tap();
     contact_bounce_shorter_than_debounce_is_ignored();
     bouncy_press_still_counts_as_one_tap();

@@ -19,7 +19,9 @@ enum {
     INFO_ROW = 30,
     EQ_BAND_ROW = 52,
     HINT_ROW = 46,
-    WIRELESS_ROW = 40
+    WIRELESS_ROW = 40,
+    BUTTON = 32,
+    BUTTON_GAP = 8
 };
 
 static void bottom_padding(Ui *ui, int y)
@@ -87,7 +89,7 @@ static const char *category_label(int category)
     return category == HOME_RECENT ? "Recent" : app_category_name(category);
 }
 
-static void category_pill(Ui *ui)
+static void category_row(Ui *ui)
 {
     enum { PAD = 10, GAP = 2 };
     int selected = ui->app->home_category;
@@ -105,9 +107,7 @@ static void category_pill(Ui *ui)
     shift = shift > total - room ? total - room : shift;
     shift = shift < 0 ? 0 : shift;
     Rect screen;
-    bool focused;
-    if (!ui_item(ui, (Rect){MARGIN, PILL_Y, room, PILL_H}, -1, ITEM_ACTION, ACTION_NEXT_CATEGORY,
-                 &screen, &focused)) {
+    if (!ui_deco(ui, (Rect){MARGIN, PILL_Y, room, PILL_H}, -1, &screen)) {
         return;
     }
     Rect outer = ui->canvas->clip;
@@ -119,11 +119,11 @@ static void category_pill(Ui *ui)
         Rect chip = {x, screen.y, widths[category], PILL_H};
         bool current = category == selected;
         if (current) {
-            gfx_round_rect(ui->canvas, chip, PILL_H / 2, focused ? COLOR_TEXT : COLOR_CHIP);
+            gfx_round_rect(ui->canvas, chip, PILL_H / 2, COLOR_TEXT);
         }
         gfx_text(ui->canvas, &FONT_LABEL, chip.x + PAD,
                  chip.y + (PILL_H - FONT_LABEL.line_height) / 2, category_label(category),
-                 current ? (focused ? COLOR_BLACK : COLOR_TEXT) : COLOR_TEXT_2, 0);
+                 current ? COLOR_BLACK : COLOR_TEXT_2, 0);
         x += widths[category] + GAP;
     }
     ui->canvas->clip = outer;
@@ -134,7 +134,7 @@ static void build_home(Ui *ui)
     if (build_no_music(ui)) {
         return;
     }
-    category_pill(ui);
+    category_row(ui);
     int y = LIST_Y;
     TrackList list;
     switch (ui->app->home_category) {
@@ -213,7 +213,21 @@ static uint32_t total_minutes(const TrackList *list)
     return (seconds + 30) / 60;
 }
 
-static int heading(Ui *ui, const char *title, const char *detail)
+static void round_button(Ui *ui, int x, int y, Action action, const Icon *icon, bool on)
+{
+    Rect screen;
+    bool focused;
+    if (!ui_item(ui, (Rect){x, y, BUTTON, BUTTON}, -1, ITEM_ACTION, action, &screen, &focused)) {
+        return;
+    }
+    gfx_round_rect(ui->canvas, screen, BUTTON / 2, focused ? COLOR_TEXT : COLOR_CHIP);
+    gfx_icon_centered(ui->canvas, icon, screen.x + BUTTON / 2, screen.y + BUTTON / 2,
+                      focused ? COLOR_BLACK : on ? COLOR_ACCENT : COLOR_TEXT);
+}
+
+/* The title, then up to two small lines with the page's buttons to their right: Shuffle, and
+   Favorite on an album page. While a button is highlighted its name replaces the small lines. */
+static int heading(Ui *ui, const char *title, const char *detail, const char *more, int buttons)
 {
     Rect screen;
     int y = 4;
@@ -221,12 +235,34 @@ static int heading(Ui *ui, const char *title, const char *detail)
                 &screen)) {
         gfx_text(ui->canvas, &FONT_HEADING, screen.x, screen.y, title, COLOR_TEXT, screen.w);
     }
-    y += FONT_HEADING.line_height;
-    if (ui_deco(ui, (Rect){MARGIN, y, SCREEN_W - 2 * MARGIN, FONT_SMALL.line_height}, -1,
-                &screen)) {
-        gfx_text(ui->canvas, &FONT_SMALL, screen.x, screen.y, detail, COLOR_TEXT_2, screen.w);
+    y += FONT_HEADING.line_height + (buttons > 0 ? 4 : 0);
+    bool liked = buttons == 2 && app_album_liked(ui->app, ui->view->arg);
+    uint16_t color = COLOR_TEXT_2;
+    if (ui->view->focus < buttons) {
+        detail = ui->view->focus == 0 ? "Shuffle" : liked ? "Remove from favorites" : "Add to favorites";
+        more = NULL;
+        color = COLOR_TEXT;
     }
-    return y + FONT_SMALL.line_height + 8;
+    int lines = (more != NULL ? 2 : 1) * FONT_SMALL.line_height;
+    int height = buttons > 0 ? BUTTON : lines;
+    if (ui_deco(ui, (Rect){MARGIN, y, SCREEN_W - 2 * MARGIN - buttons * (BUTTON + BUTTON_GAP), height},
+                -1, &screen)) {
+        int text_y = screen.y + (height - lines) / 2;
+        gfx_text(ui->canvas, &FONT_SMALL, screen.x, text_y, detail, color, screen.w);
+        if (more != NULL) {
+            gfx_text(ui->canvas, &FONT_SMALL, screen.x, text_y + FONT_SMALL.line_height, more, color,
+                     screen.w);
+        }
+    }
+    int x = SCREEN_W - MARGIN + BUTTON_GAP - buttons * (BUTTON + BUTTON_GAP);
+    if (buttons > 0) {
+        round_button(ui, x, y, ACTION_SHUFFLE_VIEW, &ICON_SHUFFLE_24, false);
+    }
+    if (buttons > 1) {
+        round_button(ui, x + BUTTON + BUTTON_GAP, y, ACTION_LIKE_ALBUM,
+                     liked ? &ICON_FAVORITE_24 : &ICON_FAVORITE_BORDER_24, liked);
+    }
+    return y + height + 8;
 }
 
 static void build_album(Ui *ui)
@@ -235,14 +271,10 @@ static void build_album(Ui *ui)
     const Album info = library_album(album);
     TrackList list;
     app_view_tracks(ui->app, ui->view, &list);
-    char line[96];
-    text_format(line, sizeof line, "%s \xE2\x80\xA2 %u \xE2\x80\xA2 %d songs, %u min",
-                library_artist(info.artist), (unsigned)info.year, list.count,
-                (unsigned)total_minutes(&list));
-    int y = heading(ui, info.title, line);
-    y = action_row(ui, y, ACTION_SHUFFLE_VIEW, "Shuffle");
-    y = action_row(ui, y, ACTION_LIKE_ALBUM,
-                   app_album_liked(ui->app, album) ? "Remove from favorites" : "Add to favorites");
+    char line[48];
+    text_format(line, sizeof line, "%u \xE2\x80\xA2 %d songs, %u min", (unsigned)info.year,
+                list.count, (unsigned)total_minutes(&list));
+    int y = heading(ui, info.title, library_artist(info.artist), line, 2);
     bottom_padding(ui, track_rows(ui, y, &list, true));
 }
 
@@ -253,8 +285,7 @@ static void build_artist(Ui *ui)
     app_view_tracks(ui->app, ui->view, &list);
     char line[48];
     text_format(line, sizeof line, "%d albums \xE2\x80\xA2 %d songs", library_artist_album_count(artist), list.count);
-    int y = heading(ui, library_artist(artist), line);
-    y = action_row(ui, y, ACTION_SHUFFLE_VIEW, "Shuffle");
+    int y = heading(ui, library_artist(artist), line, NULL, 1);
     for (int album = 0; album < library_album_count(); album++) {
         if (library_album(album).artist == artist) {
             y = album_row(ui, y, album);
@@ -272,10 +303,7 @@ static void build_tracks(Ui *ui)
     text_format(line, sizeof line,
                 queue ? "%d songs \xE2\x80\xA2 hold to remove" : list.count == 1 ? "%d song" : "%d songs",
                 list.count);
-    int y = heading(ui, app_view_title(ui->app, ui->view), line);
-    if (!queue && list.count > 0) {
-        y = action_row(ui, y, ACTION_SHUFFLE_VIEW, "Shuffle");
-    }
+    int y = heading(ui, app_view_title(ui->app, ui->view), line, NULL, !queue && list.count > 0);
     bottom_padding(ui, track_rows(ui, y, &list, false));
 }
 

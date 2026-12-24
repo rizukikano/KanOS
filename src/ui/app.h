@@ -35,6 +35,7 @@ typedef enum AppKey {
     APP_KEY_WHEEL,
     APP_KEY_SELECT,
     APP_KEY_BACK,
+    APP_KEY_HOME,
     APP_KEY_HOLD,
     APP_KEY_VOLUME,
     APP_KEY_VOLUME_HOLD
@@ -144,9 +145,6 @@ typedef struct App {
     int8_t unlock_steps;
     bool fast_spin;
     bool unlock_settling;
-    bool picking;
-    int16_t pick_key;
-    char letter[5];
     int16_t spin_clicks;
     uint32_t spin_started;
     uint32_t spin_at;

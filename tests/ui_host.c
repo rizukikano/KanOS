@@ -175,6 +175,21 @@ static int run(const char *directory, const char *token)
         panel_shown = true;
         return 0;
     }
+    if (strncmp(token, "locked:", 7) == 0) {
+        return expect("locked", app.locked, token + 7);
+    }
+    if (strncmp(token, "unlock:", 7) == 0) {
+        return expect("unlock steps", app.unlock_steps, token + 7);
+    }
+    if (strncmp(token, "category:", 9) == 0) {
+        return expect("category", app.home_category, token + 9);
+    }
+    if (strncmp(token, "tab:", 4) == 0) {
+        return expect("tab", app.tab, token + 4);
+    }
+    if (strncmp(token, "bar:", 4) == 0) {
+        return expect("bottom bar", app.nav_focused, token + 4);
+    }
     if (strncmp(token, "depth:", 6) == 0) {
         return expect("depth", app.depth, token + 6);
     }
@@ -198,6 +213,8 @@ static int run(const char *directory, const char *token)
         app_key(&app, APP_KEY_SELECT, 0);
     } else if (strcmp(token, "back") == 0) {
         app_key(&app, APP_KEY_BACK, 0);
+    } else if (strcmp(token, "home") == 0) {
+        app_key(&app, APP_KEY_HOME, 0);
     } else if (strcmp(token, "hold") == 0) {
         app_key(&app, APP_KEY_HOLD, 0);
     } else {

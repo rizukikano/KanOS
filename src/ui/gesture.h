@@ -7,6 +7,7 @@ typedef enum Gesture {
     GESTURE_NONE,
     GESTURE_TAP,
     GESTURE_DOUBLE,
+    GESTURE_TRIPLE,
     GESTURE_HOLD
 } Gesture;
 
@@ -27,9 +28,8 @@ typedef struct Debounce {
 typedef struct ButtonGesture {
     Debounce debounce;
     bool down;
-    bool second_press;
-    bool hold_sent;
-    bool tap_pending;
+    bool reported;
+    uint8_t presses;
     uint32_t pressed_at;
     uint32_t released_at;
 } ButtonGesture;
@@ -47,6 +47,6 @@ typedef enum VolumeKey {
     VOLUME_KEY_HOLD
 } VolumeKey;
 
-Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms);
+Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, bool triples);
 int repeat_button_update(RepeatButton *button, bool raw_down, uint32_t now_ms);
 VolumeKey volume_key_update(RepeatButton *button, bool raw_down, uint32_t now_ms, bool holds);

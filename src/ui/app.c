@@ -251,7 +251,7 @@ static void follow_focus(App *app)
         return;
     }
     const Item *item = &ui->items[view->focus];
-    int top = view->focus == 0 ? 0 : item->rect.y - FOCUS_MARGIN;
+    int top = view->focus == 0 || item->kind == ITEM_ACTION ? 0 : item->rect.y - FOCUS_MARGIN;
     int bottom = item->rect.y + item->rect.h + FOCUS_MARGIN;
     if (top < view->target_y) {
         view->target_y = top;
@@ -277,6 +277,20 @@ static void show_toast(App *app, const char *text)
     app->toast_until = app->now + TOAST_SHOW_MS;
 }
 
+/* Album, artist and song pages open on their first row, below the buttons beside the title. */
+static void focus_first_row(App *app)
+{
+    Ui *ui = &shared_ui;
+    View *view = app_view(app);
+    if (view->kind != VIEW_ALBUM && view->kind != VIEW_ARTIST && view->kind != VIEW_TRACKS) {
+        return;
+    }
+    layout(app, ui, NULL);
+    while (view->focus < ui->count - 1 && ui->items[view->focus].kind == ITEM_ACTION) {
+        view->focus++;
+    }
+}
+
 static void push_view(App *app, ViewKind kind, int arg)
 {
     if (app->depth >= APP_VIEW_DEPTH) {
@@ -284,6 +298,7 @@ static void push_view(App *app, ViewKind kind, int arg)
     }
     reset_view(&app->views[app->depth++], kind, arg);
     app->nav_focused = false;
+    focus_first_row(app);
     follow_focus(app);
 }
 
@@ -452,10 +467,6 @@ static void do_action(App *app, Action action)
         break;
     case ACTION_OPEN_QUEUE:
         push_view(app, VIEW_TRACKS, SOURCE_QUEUE);
-        break;
-    case ACTION_NEXT_CATEGORY:
-        app->home_category = (app->home_category + 1) % HOME_CATEGORIES;
-        follow_focus(app);
         break;
     }
 }
@@ -818,9 +829,6 @@ static void activate(App *app, const Item *item)
     }
 }
 
-static bool open_picker(App *app);
-static void finish_pick(App *app, bool jump);
-
 static void select_nav(App *app)
 {
     switch_tab(app, app->nav_focus - 1);
@@ -828,10 +836,6 @@ static void select_nav(App *app)
 
 static void on_select(App *app)
 {
-    if (app->picking) {
-        finish_pick(app, true);
-        return;
-    }
     if (app_view(app)->kind == VIEW_PLAYER) {
         do_control(app, CONTROL_PLAY);
         return;
@@ -846,11 +850,15 @@ static void on_select(App *app)
     }
 }
 
+static void toggle_nav(App *app)
+{
+    app->nav_focused = !app->nav_focused;
+    app->nav_focus = app->tab + 1;
+}
+
 static void on_back(App *app)
 {
-    if (app->picking) {
-        finish_pick(app, false);
-    } else if (app_view(app)->kind == VIEW_PLAYER) {
+    if (app_view(app)->kind == VIEW_PLAYER) {
         push_view(app, VIEW_PLAYER_MENU, library_track(app_current_track(app)).album);
     } else if (app->eq_field != 0) {
         app->eq_field = 0;
@@ -858,14 +866,23 @@ static void on_back(App *app)
         app->adjusting = false;
     } else if (app->depth > 1) {
         pop_view(app);
-    } else if (!app->nav_focused && app_view(app)->kind == VIEW_HOME && app_view(app)->focus > 0) {
-        app_view(app)->focus = 0;
-        follow_focus(app);
-    } else if (!app->nav_focused) {
-        app->nav_focused = true;
-        app->nav_focus = app->tab + 1;
+    } else if (!app->nav_focused && app_view(app)->kind == VIEW_HOME) {
+        app->home_category = (app->home_category + 1) % HOME_CATEGORIES;
+        switch_tab(app, 0);
     } else {
-        app->nav_focused = false;
+        toggle_nav(app);
+    }
+}
+
+/* From any page to Home, from inside a Home list to its top, and from there to the bottom bar. */
+static void on_home(App *app)
+{
+    app->adjusting = false;
+    app->eq_field = 0;
+    if (app->depth > 1 || app->tab != 0 || app_view(app)->focus > 0) {
+        switch_tab(app, 0);
+    } else {
+        toggle_nav(app);
     }
 }
 
@@ -873,13 +890,6 @@ static void on_hold(App *app)
 {
     static const char *const ADDED[] = {"Queue is full", "Plays next", "Added to the end"};
     Item item;
-    if (app->picking) {
-        finish_pick(app, false);
-        return;
-    }
-    if (open_picker(app)) {
-        return;
-    }
     if (showing_queue(app)) {
         Queue *queue = &app->player.queue;
         if (!app->nav_focused && focused_item(app, &item) && item.kind == ITEM_TRACK &&
@@ -949,124 +959,7 @@ enum {
     SPIN_CLICKS = 10,
     SPIN_CLICKS_PER_SECOND = 12,
     PAGE_ROWS = 6,
-    PICK_KEYS = 64,
-    KEY_SYMBOL = '#',
-    KEY_OTHER_SCRIPT = 0x100
 };
-
-static const char *sorted_name(const Item *item)
-{
-    const char *name = item->kind == ITEM_ALBUM ? library_album(item->value).title
-                                                : library_artist(item->value);
-    bool article = (name[0] == 'T' || name[0] == 't') && (name[1] == 'H' || name[1] == 'h') &&
-                   (name[2] == 'E' || name[2] == 'e') && name[3] == ' ';
-    return article ? name + 4 : name;
-}
-
-static int letter_key(const char *name)
-{
-    unsigned char first = (unsigned char)name[0];
-    if (first >= 'a' && first <= 'z') {
-        return first - 'a' + 'A';
-    }
-    if (first >= 'A' && first <= 'Z') {
-        return first;
-    }
-    return first < 0x80 ? KEY_SYMBOL : KEY_OTHER_SCRIPT | first;
-}
-
-static bool names_item(const Item *item)
-{
-    return item->kind == ITEM_ALBUM || item->kind == ITEM_ARTIST;
-}
-
-static void show_letter(App *app, int key, const char *name)
-{
-    int length = 0;
-    if (key < KEY_OTHER_SCRIPT) {
-        app->letter[length++] = (char)key;
-    } else {
-        do {
-            app->letter[length] = name[length];
-            length++;
-        } while (length < 4 && ((unsigned char)name[length] & 0xC0) == 0x80);
-    }
-    app->letter[length] = '\0';
-}
-
-static int first_with_key(const Ui *ui, int key)
-{
-    for (int index = 0; index < ui->count; index++) {
-        if (names_item(&ui->items[index]) && letter_key(sorted_name(&ui->items[index])) == key) {
-            return index;
-        }
-    }
-    return -1;
-}
-
-static void move_pick(App *app, int steps)
-{
-    Ui *ui = &shared_ui;
-    layout(app, ui, NULL);
-    int keys[PICK_KEYS];
-    int count = 0;
-    int current = 0;
-    for (int index = 0; index < ui->count && count < PICK_KEYS; index++) {
-        if (!names_item(&ui->items[index])) {
-            continue;
-        }
-        int key = letter_key(sorted_name(&ui->items[index]));
-        bool seen = false;
-        for (int known = 0; known < count; known++) {
-            seen = seen || keys[known] == key;
-        }
-        if (!seen) {
-            current = key == app->pick_key ? count : current;
-            keys[count++] = key;
-        }
-    }
-    if (count == 0) {
-        app->picking = false;
-        return;
-    }
-    int key = keys[clamp(current + steps, 0, count - 1)];
-    app->pick_key = (int16_t)key;
-    show_letter(app, key, sorted_name(&ui->items[first_with_key(ui, key)]));
-}
-
-static bool open_picker(App *app)
-{
-    View *view = app_view(app);
-    bool names = app->home_category == HOME_ALBUMS || app->home_category == HOME_ARTISTS;
-    if (app->nav_focused || view->kind != VIEW_HOME || view->focus != 0 || !names) {
-        return false;
-    }
-    Item item;
-    view->focus = 1;
-    bool found = focused_item(app, &item) && names_item(&item);
-    view->focus = 0;
-    if (found) {
-        app->picking = true;
-        app->pick_key = (int16_t)letter_key(sorted_name(&item));
-        move_pick(app, 0);
-    }
-    return found;
-}
-
-static void finish_pick(App *app, bool jump)
-{
-    app->picking = false;
-    if (!jump) {
-        return;
-    }
-    Ui *ui = &shared_ui;
-    layout(app, ui, NULL);
-    int target = first_with_key(ui, app->pick_key);
-    if (target >= 0) {
-        app_view(app)->focus = (int16_t)target;
-        follow_focus(app);
-    }
-}
 
 static bool spinning_fast(App *app, int steps)
 {
@@ -1117,10 +1010,6 @@ static void on_wheel(App *app, int steps)
         app->nav_focus = clamp(app->nav_focus + steps, 1, 4);
         return;
     }
-    if (app->picking) {
-        move_pick(app, steps);
-        return;
-    }
     View *view = app_view(app);
     view->focus = (int16_t)(view->focus + (spinning_fast(app, steps) ? steps * PAGE_ROWS : steps));
     follow_focus(app);
@@ -1146,9 +1035,6 @@ void app_usb_cable(App *app, bool connected)
 {
     app->dirty = true;
     if (connected) {
-        if (app->picking) {
-            finish_pick(app, false);
-        }
         app->locked = false;
         app->adjusting = false;
         app->eq_field = 0;
@@ -1231,6 +1117,9 @@ void app_key(App *app, AppKey key, int amount)
         break;
     case APP_KEY_BACK:
         on_back(app);
+        break;
+    case APP_KEY_HOME:
+        on_home(app);
         break;
     case APP_KEY_HOLD:
         on_hold(app);
