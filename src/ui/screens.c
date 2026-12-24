@@ -596,7 +596,7 @@ static void build_diagnostics(Ui *ui)
     text_format(text, sizeof text, "%u KB free", (unsigned)(library_name_memory_free() / 1024));
     info_row(ui, y, "Name memory", text);
     y += INFO_ROW;
-    text_format(text, sizeof text, "kanofw V%u", (unsigned)FIRMWARE_VERSION);
+    text_format(text, sizeof text, "KanOS V%u", (unsigned)FIRMWARE_VERSION);
     info_row(ui, y, "Firmware", text);
     y += INFO_ROW + 8;
     info_row(ui, y, "Core 1", device_core1_status());
@@ -667,6 +667,8 @@ static void build_settings(Ui *ui)
     wireless_row(ui, y, SETTING_DIAGNOSTICS_OPEN, "Diagnostics and stopwatch", "", COLOR_TEXT_2);
     y += WIRELESS_ROW + 6;
     wireless_row(ui, y, SETTING_RESCAN, "Rescan SD card", "", COLOR_TEXT_2);
+    y += WIRELESS_ROW + 6;
+    wireless_row(ui, y, SETTING_UPDATE, "Update from SD card", "", COLOR_TEXT_2);
     y += WIRELESS_ROW + 8;
     y = power_rows(ui, y);
     ui_section(ui, y, "Battery");
@@ -703,7 +705,7 @@ static void build_settings(Ui *ui)
     y += INFO_ROW + 8;
     ui_section(ui, y, "About");
     y += SECTION_GAP;
-    text_format(text, sizeof text, "kanofw V%u", (unsigned)FIRMWARE_VERSION);
+    text_format(text, sizeof text, "KanOS V%u", (unsigned)FIRMWARE_VERSION);
     info_row(ui, y, "Firmware", text);
     bottom_padding(ui, y + INFO_ROW);
 }

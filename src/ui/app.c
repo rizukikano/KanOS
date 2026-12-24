@@ -725,6 +725,8 @@ static void activate(App *app, const Item *item)
             app->usb_requested = item->value == SETTING_USB ? APP_USB_STORAGE : APP_USB_DAC;
         } else if (item->value == SETTING_RESCAN) {
             app->usb_requested = APP_RESCAN;
+        } else if (item->value == SETTING_UPDATE) {
+            app->usb_requested = APP_UPDATE;
         } else if (item->value == SETTING_EQ_PREAMP) {
             app->eq_field = app->eq_band == EQ_BANDS && app->eq_field != 0 ? 0 : EQ_FIELD_GAIN;
             app->eq_band = EQ_BANDS;

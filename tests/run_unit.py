@@ -16,6 +16,7 @@ SOURCES = {
     "test_sd_protocol": ["fs/sd_protocol.c"],
     "test_pcm_ring": ["media/pcm_ring.c"],
     "test_save_file": ["fs/save_file.c"],
+    "test_updater": ["fs/updater.c"],
     "test_battery": ["ui/battery.c"],
     "test_playlist": ["library/playlist.c"],
     "test_replay_gain": ["media/replay_gain.c"],

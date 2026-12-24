@@ -1,4 +1,4 @@
-"""Install kanofw on the Fosi DAP Neo: copy the SD card files, then flash the image over USB
+"""Install KanOS on the Fosi DAP Neo: copy the SD card files, then flash the image over USB
 recovery mode (Rockusb). Windows only.
 
     python flasher.py                             window: copy the card files, then flash
@@ -386,7 +386,7 @@ def run_window(close_after_ms=None):
     from tkinter import filedialog, font, ttk
 
     root = tk.Tk()
-    root.title("kanofw installer")
+    root.title("KanOS installer")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=16)
     frame.grid()

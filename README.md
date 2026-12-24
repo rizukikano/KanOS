@@ -1,4 +1,7 @@
-# kanofw
+# KanOS
+
+KanOS was called kanofw. File names (`kanofw.img`, `kanofw.sav`, `kanofw.lib`, `kanofw.c1`) keep the
+old name, so updates keep your settings.
 
 From-scratch firmware for the Fosi Audio DAP Neo (Rockchip RKnano, 2x Cortex-M3).
 Every line in `src/` is written for this project. Nothing is copied from Fosi's firmware or from NeoPod; NeoPod was read only for hardware facts (register addresses, pin numbers, the panel init sequence).
@@ -15,7 +18,8 @@ Screens are rendered on a PC from the firmware's own UI code with a sample libra
 
 ## Status
 
-**1.0-beta** (build V238). Beta means: every feature below is built and passes the PC checks, but the
+**1.0-beta** (build V238; this source builds V240, which adds the name KanOS and updating from the SD
+card and is not released yet). Beta means: every feature below is built and passes the PC checks, but the
 builds since V205 have had little listening time on a player. Keep the stock image at hand (see
 [Back to stock](#back-to-stock)).
 
@@ -27,6 +31,7 @@ builds since V205 have had little listening time on a player. Keep the stock ima
 | Playback | Gapless, shuffle, repeat, seek, resume after power-off, ReplayGain, 10-band EQ with preamp, high/low gain |
 | Outputs | Headphone jack, Bluetooth headphones, USB DAC |
 | Screens | Now Playing, lock screen with full-width cover, Settings, Diagnostics |
+| Updating | From a `kanofw.img` on the SD card (V240 source; not yet tried on a player) |
 | Power | Screen timeout, sleep timer, auto power-off, low-battery shutdown |
 | Text | Latin built in; Japanese, Chinese, Korean, Cyrillic and Greek with `extra.fnt` |
 
@@ -110,7 +115,7 @@ Nothing on the screen is selectable: every action is on a key.
 
 The lock screen shows a small lock, the volume (speaker icon and number) and the battery at the top, the whole cover edge to edge (240 px, uncropped) with a "Scroll to unlock" pill over its lower edge, then "title • artist" and a progress bar for the song.
 
-At power-on the name "kanofw" fades in for about 0.7 s before the library loads.
+At power-on the name "KanOS" fades in for about 0.7 s before the library loads.
 
 The top bar of Home, All songs, Playlist and Settings shows the screen title and, from the left: play
 status (when a song is loaded), headphone gain (Lo or Hi), volume, Bluetooth and the battery. On a
@@ -136,7 +141,7 @@ list from there. OK hold opens or closes Now Playing.
 | Path | Contents | Runs on |
 |---|---|---|
 | `src/board/` | Startup, GPIO, timing, LCD, keys, main loop, input test | Device only |
-| `src/fs/` | Read-only FAT16/FAT32/exFAT reader (UTF-8 names), SD card identification protocol | Device and PC |
+| `src/fs/` | Read-only FAT16/FAT32/exFAT reader (UTF-8 names), SD card identification protocol, firmware updater | Device and PC |
 | `src/library/` | Library indexer: scans the card, reads tags, groups albums, artists, genres | Device and PC |
 | `src/media/` | Tag reader; FLAC, ALAC, AAC, MP3 and WAV decoders; JPEG and PNG cover decoders; EQ, ReplayGain, the audio ring | Device and PC |
 | `src/core1/` | The FLAC decoder image for the second core (`kanofw.c1`) | Device only |
@@ -150,7 +155,27 @@ You need a Windows PC with [Python 3.8+](https://www.python.org/downloads/), a U
 way to put the player's SD card in the PC. Flashing replaces Fosi's firmware;
 [Back to stock](#back-to-stock) undoes it.
 
-1. **Download** `kanofw-1.0-beta.zip` from the [1.0-beta release](https://github.com/rizukikano/kanofw/releases/tag/1.0-beta)
+### From Fosi's firmware, without a driver
+
+The player's own updater installs the image. This has worked on a player.
+
+1. **Download** the release zip below and unzip it. In a build of your own the image is
+   `out\DP3_V<version>_standalone.IMG`.
+2. Connect the player by USB. Its system drive appears as **DAP Sys**.
+3. Copy the image (`kanofw.img`, or `kanofw-1.0-beta.IMG` in the beta zip) to the top folder of
+   DAP Sys, named exactly `RKNANOFW.IMG`.
+4. Put the [card files](#card-files) on the SD card: `python flasher.py --card E:\`, with the card's
+   drive letter.
+5. Eject both drives, unplug USB and **take the SD card out**.
+6. Press the **reset** pinhole once, then **Power**. "KanOS" (the beta shows "kanofw") fades in.
+7. Hold Power to turn the player off, put the card back and press Power.
+
+If Fosi's screen appears instead, nothing was installed. If the screen stays black, flash over USB as
+below.
+
+### Over USB recovery mode
+
+1. **Download** `kanofw-1.0-beta.zip` from the [1.0-beta release](https://github.com/rizukikano/KanOS/releases/tag/1.0-beta)
    and unzip it.
 2. **USB driver (once per PC)**: install Rockchip's **DriverAssistant** (v5.x, `DriverInstall.exe` →
    Install Driver), from the `drivers` folder of the
@@ -164,15 +189,28 @@ way to put the player's SD card in the PC. Flashing replaces Fosi's firmware;
      player restarts. A mismatch stops before the restart.
 4. Unplug USB, put the card back in the player, press the **reset** pinhole, press **Power**.
 
-"kanofw" fades in, then the card is scanned once (this takes a while for a large library) and saved
-to `kanofw.lib`; later starts load that file instead. The bottom of Settings shows `kanofw V238`.
+"KanOS" fades in, then the card is scanned once (this takes a while for a large library) and saved
+to `kanofw.lib`; later starts load that file instead. The bottom of Settings shows `KanOS V240`.
 
-**Updating** is the same steps with the new zip. Copy keeps `kanofw.sav` (settings, likes, resume
+**Updating from the SD card** (V239 or later on the player, no driver or recovery mode needed):
+
+1. Settings → **USB file transfer**, then copy `kanofw.img` from the new zip to the top folder of the
+   card. If the release notes name other card files, copy those too. Eject the drive.
+2. Settings → **Update from SD card**. The player checks the file and shows its version. Hold OK to
+   install, VOL- to cancel.
+3. Don't turn the player off while it installs. It turns itself off at the end; press Power to start it.
+   If it stays black, unplug USB, press the **reset** pinhole, then Power.
+
+The update needs 30% battery or USB power. Both firmware slots are written and read back, one after the
+other. If it fails, keep the player on and run it again; if it no longer starts, use the steps above.
+The same row also installs Fosi's `DP3_V137.img` when it is renamed to `kanofw.img`.
+
+**Updating with the installer** is the same steps with the new zip. Copy keeps `kanofw.sav` (settings, likes, resume
 point) and `kanofw.lib` already on the card and replaces only the files that changed. The player
 itself can stand in for a card reader: Settings → **USB file transfer**, then pick its drive.
 
 If the window says the player is plugged in but has no driver, step 2 is missing.
-Without a window: `python flasher.py --card E:\ --cli kanofw-1.0-beta.IMG`. The flasher only accepts
+Without a window: `python flasher.py --card E:\ --cli kanofw.img`. The flasher only accepts
 DAP Neo images (1,048,580 bytes, `Rockchip`/`RKnanoFW` header).
 
 ### Card files
@@ -189,14 +227,20 @@ next to your music:
 
 ### Back to stock
 
+**From the SD card** (V239 or later, not yet tried on a player): copy Fosi's `DP3_V137.img` (in the
+restore tool below) to the top folder of the card as `kanofw.img`, then Settings → **Update from SD
+card**. It asks `Install other firmware?`; hold OK.
+
+**Over USB:**
+
 1. Download the community [Fosi DAP Neo Firmware Restore Tool](https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool)
    ([release page](https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool/releases/latest)).
    It already contains Fosi's stock image `DP3_V137.img`. Newer official firmware is on
    [Fosi Audio's website](https://fosiaudio.com).
-2. Enter recovery mode as in step 3 of [Install](#install).
+2. Enter recovery mode as in step 3 of [Over USB recovery mode](#over-usb-recovery-mode).
 3. Run `python restore-stock.py` in the tool's folder (no argument flashes the bundled `DP3_V137.img`).
 
-`flasher.py` cannot do this: it takes only 1 MB kanofw images, and the stock image is 13 MB. The tool
+`flasher.py` cannot do this: it takes only 1 MB KanOS images, and the stock image is 13 MB. The tool
 and the stock image are not part of this project.
 
 Recovery mode kept working after every image that failed to boot during development, so a bad flash
@@ -206,10 +250,10 @@ has always been recoverable this way.
 
 Needs `arm-none-eabi-gcc` (found in `..\toolchains\xpack-*` or on `PATH`) and Python 3.8+.
 
-`python build.py --standalone --version 238` writes `out\DP3_V238_standalone.IMG` and the card files in
+`python build.py --standalone --version 240` writes `out\DP3_V240_standalone.IMG` and the card files in
 `out\sdcard\`. The standalone container (`tools/pack.py`) contains no Fosi file and is the only one
-with room for the current code. `python tools\release.py --version 238 --name 1.0-beta` then packs
-the release download, `out\kanofw-1.0-beta.zip`.
+with room for the current code. `python tools\release.py --version 240 --name <name>` then packs
+the release download, `out\kanofw-<name>.zip`, with the image in it as `kanofw.img`.
 
 Regenerate fonts and icons after changing `tools/make_fonts.py`: `python tools\make_fonts.py`. From a
 checkout, `python tools\flasher.py` opens with the newest image in `out/` and the card files in
@@ -235,6 +279,7 @@ All use `zig cc` from `..\toolchains\.venv` (`pip install ziglang`).
 | `python tests\test_jpeg.py` | JPEG decoder against Pillow: all chroma layouts, every reduction factor, odd sizes, grayscale, restart markers, ~440 corrupted files |
 | `python tests\test_flac.py` | FLAC decoder against libFLAC output, sample for sample: every compression level, 8/16/24-bit, mono/stereo and all stereo modes, 22-192 kHz, silence, clipping, wasted bits, damaged frames, ~360 corrupted files |
 | `python tests\run_unit.py` (test_pcm_ring) | The audio ring: interleaving, wrap, full and underrun handling, flush, frame counting |
+| `python tests\run_unit.py` (test_updater) | Update from the SD card: both slots written and read back, nothing outside them, wrong or damaged files refused before any write, a stop at every single write leaves one complete slot and a retry finishes |
 | `python tests\run_unit.py` (test_save_file) | Saved state: round trip, newest copy wins, interrupted or garbled writes keep the previous copy, never writes outside the file |
 | `python tests\test_alac.py`, `tests\test_m4a.py` | Apple Lossless: packets and whole `.m4a` files against ffmpeg, bit for bit (16/24-bit, mono/stereo, 44.1-96 kHz, index before or after the audio, start at any packet, real files, damaged packets) |
 | `python tests\test_aac.py` | AAC-LC decoder against ffmpeg (within 1 of 65536 steps): 8 sample rates, mono/stereo, 24-320 kbit/s, M/S, intensity, TNS, noise substitution, every codebook and window type, 14 MP4 layouts, seek, real files, ~450 damaged files |
@@ -280,6 +325,8 @@ charging state are shown there and as a small gauge in the top-right corner of t
 The battery percentage comes from the voltage (averaged over 32 readings), so it moves a little
 under load. Below the last row, keep turning the wheel to scroll on to the Battery, Library (songs,
 albums, artists, name memory left) and About (firmware version) sections.
+**Rescan SD card** reads the card again ([Saved library](#saved-library)), and **Update from SD card**
+installs a new firmware image ([Install](#install)).
 
 ## Bluetooth
 

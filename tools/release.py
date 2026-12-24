@@ -3,7 +3,7 @@
     python tools\\release.py --version 236 --name 1.0-beta
 
 The zip unpacks to one folder: "Install kanofw.cmd" (opens the installer window), flasher.py,
-kanofw-<name>.IMG (from out/DP3_V<version>_standalone.IMG) and sdcard\\ with the card files.
+kanofw.img (from out/DP3_V<version>_standalone.IMG) and sdcard\\ with the card files.
 Run build.py --standalone first.
 """
 import argparse
@@ -19,7 +19,7 @@ LAUNCHER = "\r\n".join([
     "cd /d \"%~dp0\"",
     "where pyw >nul 2>nul && (start \"\" pyw -3 flasher.py & exit /b 0)",
     "where pythonw >nul 2>nul && (start \"\" pythonw flasher.py & exit /b 0)",
-    "echo The kanofw installer needs Python 3.8 or newer. Opening python.org...",
+    "echo The KanOS installer needs Python 3.8 or newer. Opening python.org...",
     "echo Install Python, then double-click \"Install kanofw.cmd\" again.",
     "start \"\" https://www.python.org/downloads/",
     "pause",
@@ -44,7 +44,7 @@ def main():
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(f"{folder}/Install kanofw.cmd", LAUNCHER)
         archive.write(ROOT / "tools" / "flasher.py", f"{folder}/flasher.py")
-        archive.writestr(f"{folder}/{folder}.IMG", image)
+        archive.writestr(f"{folder}/kanofw.img", image)
         for name in flasher.CARD_FILES:
             archive.write(card / name, f"{folder}/sdcard/{name}")
     print(target)

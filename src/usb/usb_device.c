@@ -42,7 +42,7 @@ static const uint8_t configuration_descriptor[] = {
 static const uint8_t language_descriptor[] = {4, 3, 0x09, 0x04};
 
 static const uint8_t manufacturer_descriptor[] = {
-    14, 3, 'k', 0, 'a', 0, 'n', 0, 'o', 0, 'f', 0, 'w', 0,
+    12, 3, 'K', 0, 'a', 0, 'n', 0, 'O', 0, 'S', 0,
 };
 
 static const uint8_t product_descriptor[] = {

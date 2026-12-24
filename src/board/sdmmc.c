@@ -3,8 +3,10 @@
 #include "gpio.h"
 #include "regs.h"
 #include "timing.h"
+#include "updater.h"
 
 #define SD_BASE 0x60020000u
+#define INTERNAL_BASE 0x60030000u
 #define MMC_CTRL 0x00u
 #define MMC_PWREN 0x04u
 #define MMC_CLKDIV 0x08u
@@ -73,6 +75,16 @@
 #define CRU_MMC_DIVIDERS (CRU_BASE + 0x30u)
 #define CRU_DIVIDER_IDENTIFY 0x009F009Fu
 #define CRU_DIVIDER_TRANSFER 0x009F0080u
+#define INTERNAL_DIVIDER_SHIFT 8
+#define GRF_INTERNAL_PINS_A (GRF_BASE + 0x00u)
+#define GRF_INTERNAL_PINS_B (GRF_BASE + 0x04u)
+#define GRF_INTERNAL_PINS_C (GRF_BASE + 0x24u)
+#define INTERNAL_PINS_A 0xFFFF5555u
+#define INTERNAL_PINS_B 0x003F0015u
+#define INTERNAL_PINS_C 0x00C00040u
+#define MMC_OCR_REQUEST 0x40FF8000u
+#define MMC_OCR_READY (1u << 31)
+#define MMC_OCR_SECTORS (1u << 30)
 #define CRU_GATE_BASE (CRU_BASE + 0x80u)
 #define CRU_RESET_BASE (CRU_BASE + 0xC0u)
 
@@ -80,6 +92,18 @@ enum {
     GATE_SD_BUS = 0x18,
     GATE_SD_CARD_CLOCK = 0x6B,
     RESET_SD = 0x12,
+    GATE_INTERNAL_BUS = 0x19,
+    GATE_INTERNAL_CARD_CLOCK = 0x6C,
+    RESET_INTERNAL = 0x11,
+    INTERNAL_FIRMWARE_START = 0x2000,
+    MMC_ADDRESS = 2,
+    MMC_POWER_UP_MS = 1000,
+    CMD_GO_IDLE = 0,
+    CMD_MMC_POWER_UP = 1,
+    CMD_ALL_SEND_CID = 2,
+    CMD_MMC_SET_ADDRESS = 3,
+    CMD_SELECT = 7,
+    CMD_SET_BLOCK_LENGTH = 16,
     CMD_STOP_TRANSMISSION = 12,
     CMD_READ_SINGLE = 17,
     CMD_READ_MULTIPLE = 18,
@@ -97,17 +121,25 @@ enum {
 };
 
 static const Pin CARD_DETECT = {0, 11};
-static SdCard card;
-static bool card_ready;
+
+typedef struct Drive {
+    uint32_t base;
+    SdCard card;
+    bool ready;
+} Drive;
+
+static Drive removable;
+static Drive internal;
+static Drive *drive;
 
 static uint32_t mmc_read(uint32_t offset)
 {
-    return REG(SD_BASE + offset);
+    return REG(drive->base + offset);
 }
 
 static void mmc_write(uint32_t offset, uint32_t value)
 {
-    REG(SD_BASE + offset) = value;
+    REG(drive->base + offset) = value;
 }
 
 static bool wait_clear(uint32_t offset, uint32_t bits, uint32_t timeout_ms)
@@ -149,7 +181,8 @@ static void set_fast_clock(void *context, bool fast)
     (void)context;
     mmc_write(MMC_CLKENA, 0);
     update_clock();
-    REG(CRU_MMC_DIVIDERS) = fast ? CRU_DIVIDER_TRANSFER : CRU_DIVIDER_IDENTIFY;
+    REG(CRU_MMC_DIVIDERS) = (fast ? CRU_DIVIDER_TRANSFER : CRU_DIVIDER_IDENTIFY)
+                            << (drive == &internal ? INTERNAL_DIVIDER_SHIFT : 0);
     mmc_write(MMC_CLKDIV, fast ? 0 : 1);
     update_clock();
     mmc_write(MMC_CLKENA, CLKENA_ON);
@@ -220,15 +253,8 @@ static bool host_command(void *context, SdCommand command, uint32_t response[4])
 
 static const SdHost HOST = {host_command, set_fast_clock, set_wide_bus, host_delay, 0};
 
-static void power_controller(void)
+static void reset_controller(void)
 {
-    cru_masked_bit(CRU_GATE_BASE, GATE_SD_BUS, false);
-    cru_masked_bit(CRU_GATE_BASE, GATE_SD_CARD_CLOCK, false);
-    cru_masked_bit(CRU_RESET_BASE, RESET_SD, false);
-    REG(CRU_MMC_DIVIDERS) = CRU_DIVIDER_IDENTIFY;
-    for (uint8_t pin = FIRST_DATA_PIN; pin <= LAST_DATA_PIN; pin++) {
-        gpio_set_function((Pin){1, pin}, 1);
-    }
     delay_ms(SETTLE_MS);
     mmc_write(MMC_CTRL, CTRL_RESET_ALL);
     wait_clear(MMC_CTRL, CTRL_RESET_ALL, COMMAND_TIMEOUT_MS);
@@ -242,6 +268,18 @@ static void power_controller(void)
     delay_ms(SETTLE_MS);
 }
 
+static void power_controller(void)
+{
+    cru_masked_bit(CRU_GATE_BASE, GATE_SD_BUS, false);
+    cru_masked_bit(CRU_GATE_BASE, GATE_SD_CARD_CLOCK, false);
+    cru_masked_bit(CRU_RESET_BASE, RESET_SD, false);
+    REG(CRU_MMC_DIVIDERS) = CRU_DIVIDER_IDENTIFY;
+    for (uint8_t pin = FIRST_DATA_PIN; pin <= LAST_DATA_PIN; pin++) {
+        gpio_set_function((Pin){1, pin}, 1);
+    }
+    reset_controller();
+}
+
 static bool card_present(void)
 {
     gpio_input(CARD_DETECT);
@@ -252,14 +290,16 @@ static bool card_present(void)
 
 SdStatus sdmmc_start(void)
 {
+    removable.base = SD_BASE;
+    drive = &removable;
     SdStatus status = {card_present(), SD_FAIL_RESET, {false, false, false, 0, 0}};
     if (!status.present) {
         return status;
     }
     power_controller();
-    status.failure = sd_identify(&card, &HOST);
-    card_ready = status.failure == SD_OK;
-    status.card = card;
+    status.failure = sd_identify(&removable.card, &HOST);
+    removable.ready = status.failure == SD_OK;
+    status.card = removable.card;
     return status;
 }
 
@@ -328,7 +368,7 @@ static bool stop_transmission(void)
 {
     uint32_t command = CMD_START | CMD_USE_HOLD | CMD_STOP_ABORT | CMD_RESPONSE | CMD_CHECK_CRC |
                        CMD_STOP_TRANSMISSION;
-    bool ok = issue(command, sd_rca_argument(&card)) &&
+    bool ok = issue(command, sd_rca_argument(&drive->card)) &&
               command_ok(CMD_CHECK_CRC) &&
               wait_clear(MMC_STATUS, STATUS_CARD_BUSY, BUSY_TIMEOUT_MS);
     mmc_write(MMC_RINTSTS, INT_ALL);
@@ -338,10 +378,11 @@ static bool stop_transmission(void)
 bool sdmmc_read(void *context, uint32_t lba, uint32_t count, void *buffer)
 {
     (void)context;
-    if (!card_ready || count == 0 || lba >= card.sectors || count > card.sectors - lba) {
+    if (!drive->ready || count == 0 || lba >= drive->card.sectors ||
+        count > drive->card.sectors - lba) {
         return false;
     }
-    uint32_t address = sd_block_address(&card, lba);
+    uint32_t address = sd_block_address(&drive->card, lba);
     if (count == 1) {
         return read_blocks(CMD_READ_SINGLE, address, 1, buffer);
     }
@@ -370,7 +411,7 @@ static bool fill_fifo(const uint8_t *in, uint32_t words)
 static bool wait_for_transfer_state(void)
 {
     uint32_t start = millis();
-    SdCommand status = {CMD_SEND_STATUS, sd_rca_argument(&card), SD_RESPONSE_SHORT, false};
+    SdCommand status = {CMD_SEND_STATUS, sd_rca_argument(&drive->card), SD_RESPONSE_SHORT, false};
     while (millis() - start < WRITE_SETTLE_TIMEOUT_MS) {
         uint32_t response[4] = {0, 0, 0, 0};
         if (host_command(0, status, response) && (response[0] & CARD_READY_FOR_DATA) != 0 &&
@@ -384,13 +425,13 @@ static bool wait_for_transfer_state(void)
 bool sdmmc_write(void *context, uint32_t lba, const void *buffer)
 {
     (void)context;
-    if (!card_ready || lba >= card.sectors || !prepare_fifo()) {
+    if (!drive->ready || lba >= drive->card.sectors || !prepare_fifo()) {
         return false;
     }
     mmc_write(MMC_BLKSIZ, BLOCK_BYTES);
     mmc_write(MMC_BYTCNT, BLOCK_BYTES);
     mmc_write(MMC_RINTSTS, INT_ALL);
-    mmc_write(MMC_CMDARG, sd_block_address(&card, lba));
+    mmc_write(MMC_CMDARG, sd_block_address(&drive->card, lba));
     mmc_write(MMC_CMD,
               CMD_BASE | CMD_DATA | CMD_WRITE | CMD_CHECK_CRC | CMD_RESPONSE | CMD_WRITE_SINGLE);
     bool ok = wait_clear(MMC_CMD, CMD_START, COMMAND_TIMEOUT_MS) && fill_fifo(buffer, BLOCK_WORDS) &&
@@ -399,4 +440,71 @@ bool sdmmc_write(void *context, uint32_t lba, const void *buffer)
     mmc_write(MMC_RINTSTS, INT_ALL);
     return wait_clear(MMC_STATUS, STATUS_CARD_BUSY, BUSY_TIMEOUT_MS) && wait_for_transfer_state() &&
            ok;
+}
+
+static bool mmc_send(uint8_t index, uint32_t argument, SdResponse response, uint32_t words[4])
+{
+    return host_command(0, (SdCommand){index, argument, response, index == CMD_GO_IDLE}, words);
+}
+
+/* Stays on one data line, which needs no change to the chip's own settings. */
+static bool mmc_identify(SdCard *card)
+{
+    uint32_t words[4];
+    *card = (SdCard){.rca = MMC_ADDRESS};
+    set_wide_bus(0, false);
+    set_fast_clock(0, false);
+    mmc_send(CMD_GO_IDLE, 0, SD_RESPONSE_NONE, words);
+    uint32_t start = millis();
+    while (!mmc_send(CMD_MMC_POWER_UP, MMC_OCR_REQUEST, SD_RESPONSE_SHORT_NO_CRC, words) ||
+           (words[0] & MMC_OCR_READY) == 0) {
+        if (millis() - start > MMC_POWER_UP_MS) {
+            return false;
+        }
+    }
+    card->high_capacity = (words[0] & MMC_OCR_SECTORS) != 0;
+    uint32_t address = sd_rca_argument(card);
+    if (!mmc_send(CMD_ALL_SEND_CID, 0, SD_RESPONSE_LONG, words) ||
+        !mmc_send(CMD_MMC_SET_ADDRESS, address, SD_RESPONSE_SHORT, words) ||
+        !mmc_send(CMD_SELECT, address, SD_RESPONSE_SHORT_BUSY, words) ||
+        !mmc_send(CMD_SET_BLOCK_LENGTH, BLOCK_BYTES, SD_RESPONSE_SHORT, words)) {
+        return false;
+    }
+    set_fast_clock(0, true);
+    return true;
+}
+
+/* Pins and clocks as Fosi's V137 sets them. It also tries the SD protocol before MMC. */
+bool internal_start(void)
+{
+    cru_masked_bit(CRU_GATE_BASE, GATE_INTERNAL_BUS, false);
+    cru_masked_bit(CRU_GATE_BASE, GATE_INTERNAL_CARD_CLOCK, false);
+    cru_masked_bit(CRU_RESET_BASE, RESET_INTERNAL, false);
+    REG(GRF_INTERNAL_PINS_A) = INTERNAL_PINS_A;
+    REG(GRF_INTERNAL_PINS_B) = INTERNAL_PINS_B;
+    REG(GRF_INTERNAL_PINS_C) = INTERNAL_PINS_C;
+    internal.base = INTERNAL_BASE;
+    drive = &internal;
+    reset_controller();
+    internal.ready = sd_identify(&internal.card, &HOST) == SD_OK || mmc_identify(&internal.card);
+    /* Nothing past the two firmware slots can be reached. */
+    internal.card.sectors = INTERNAL_FIRMWARE_START + UPDATE_SLOTS * UPDATE_SLOT_SECTORS;
+    drive = &removable;
+    return internal.ready;
+}
+
+bool internal_read(uint32_t sector, uint32_t count, void *buffer)
+{
+    drive = &internal;
+    bool ok = sdmmc_read(0, INTERNAL_FIRMWARE_START + sector, count, buffer);
+    drive = &removable;
+    return ok;
+}
+
+bool internal_write(uint32_t sector, const void *buffer)
+{
+    drive = &internal;
+    bool ok = sdmmc_write(0, INTERNAL_FIRMWARE_START + sector, buffer);
+    drive = &removable;
+    return ok;
 }

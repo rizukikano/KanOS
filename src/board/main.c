@@ -21,6 +21,7 @@
 #include "library_view.h"
 #include "sdmmc.h"
 #include "timing.h"
+#include "updater.h"
 
 enum {
     STRIP_ROWS = 32,
@@ -584,6 +585,104 @@ static void run_usb_dac(void)
     app.dirty = true;
 }
 
+enum {
+    UPDATE_MIN_PERCENT = 30,
+    UPDATE_ANSWER_MS = 60000
+};
+
+static FatEntry update_entry;
+
+static bool read_update_file(uint32_t offset, void *buffer, uint32_t length)
+{
+    return fat_read(&card_fat, &update_entry, offset, buffer, length) == length;
+}
+
+static void show_update_progress(uint32_t percent)
+{
+    char line[24];
+    text_format(line, sizeof line, "%u%%", (unsigned)percent);
+    lcd_fill_rect(0, 170, LCD_WIDTH, 24, 0);
+    lcd_draw_text(20, 172, line, 0xFFFF, 0);
+}
+
+static const UpdateDevice UPDATE_DEVICE = {read_update_file, internal_read, internal_write,
+                                           show_update_progress};
+
+static bool update_confirmed(void)
+{
+    uint32_t shown_at = millis();
+    uint32_t ok_since = shown_at;
+    for (;;) {
+        Keys keys = keys_poll();
+        uint32_t now = millis();
+        if (keys.volume_down || now - shown_at >= UPDATE_ANSWER_MS) {
+            return false;
+        }
+        if (!keys.ok) {
+            ok_since = now;
+        } else if (now - ok_since >= USB_EXIT_HOLD_MS) {
+            return true;
+        }
+    }
+}
+
+static const char *install_update(void)
+{
+    static const char *const REFUSED[] = {NULL, "Not DAP Neo firmware", "kanofw.img is damaged",
+                                          "No firmware slots found"};
+    usb_screen("Checking kanofw.img...", "");
+    if (!internal_start()) {
+        return "Internal storage not found";
+    }
+    fat_detect_contiguous(&card_fat, &update_entry);
+    uint32_t version = 0;
+    UpdateCheck check = updater_check(&UPDATE_DEVICE, update_entry.size, &version);
+    if (check != UPDATE_OK) {
+        return REFUSED[check];
+    }
+    char line[40];
+    if (version != 0) {
+        text_format(line, sizeof line, "Install V%u? Now: V%u", (unsigned)version,
+                    (unsigned)FIRMWARE_VERSION);
+    } else {
+        text_format(line, sizeof line, "Install other firmware?");
+    }
+    usb_screen(line, "Hold OK to install");
+    lcd_draw_text(20, 160, "VOL- to cancel", 0xFFFF, 0);
+    if (!update_confirmed()) {
+        return "Update cancelled";
+    }
+    usb_screen("Installing...", "Do not turn off");
+    if (!updater_install(&UPDATE_DEVICE, update_entry.size)) {
+        usb_screen("Update failed. Keep it on", "and run the update again.");
+        delay_ms(2 * USB_MESSAGE_MS);
+        return "Update failed: run it again";
+    }
+    shut_down("Updated. Press Power.");
+    return NULL;
+}
+
+static void run_firmware_update(void)
+{
+    BatteryState battery = device_battery();
+    if (!battery.usb_power && battery.percent < UPDATE_MIN_PERCENT) {
+        app_notify(&app, "Charge to 30% first");
+        return;
+    }
+    if (card_sectors == 0 || card_fat.cluster_count == 0 ||
+        !fat_find(&card_fat, "/kanofw.img", &update_entry) || update_entry.is_directory) {
+        app_notify(&app, "No kanofw.img on the SD card");
+        return;
+    }
+    save_state();
+    playback_shutdown();
+    app_notify(&app, install_update());
+    for (Keys keys = keys_poll(); keys.ok || keys.volume_down; keys = keys_poll()) {
+    }
+    ok_button = (ButtonGesture){0};
+    app.dirty = true;
+}
+
 static void watch_power(uint32_t now)
 {
     BatteryState battery = device_battery();
@@ -617,7 +716,7 @@ static void show_boot_name(void)
     lcd_backlight(true);
     for (uint32_t step = 1; step <= STEPS; step++) {
         uint32_t level = step * 31u / STEPS;
-        lcd_draw_text(100, 150, "kanofw", (uint16_t)(level << 11 | level << 6 | level), 0);
+        lcd_draw_text(100, 150, "KanOS", (uint16_t)(level << 11 | level << 6 | level), 0);
         delay_ms(STEP_MS);
     }
     delay_ms(HOLD_MS);
@@ -657,6 +756,8 @@ int main(void)
             run_usb_dac();
         } else if (usb_request == APP_RESCAN) {
             rescan_card();
+        } else if (usb_request == APP_UPDATE) {
+            run_firmware_update();
         }
         if (usb_request != APP_USB_NONE) {
             last_input_ms = millis();
