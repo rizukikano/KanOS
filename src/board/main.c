@@ -24,6 +24,7 @@
 #include "updater.h"
 #include "usb_panel.h"
 #include "boot_page.h"
+#include "boot_animation.h"
 
 enum {
     STRIP_ROWS = 32,
@@ -51,7 +52,7 @@ static App app;
 static Fat card_fat;
 static uint32_t card_sectors;
 static FatEntry font_entry;
-static uint16_t strip[LCD_WIDTH * STRIP_ROWS];
+static _Alignas(4) uint16_t strip[LCD_WIDTH * STRIP_ROWS];
 static ButtonGesture ok_button;
 static RepeatButton volume_up;
 static RepeatButton volume_down;
@@ -353,6 +354,34 @@ static bool open_library_file(LibraryDevice *device)
     return true;
 }
 
+static uint32_t frame_due;
+
+static void show_animation_strip(int top, const uint16_t *pixels)
+{
+    lcd_blit(0, top, LCD_WIDTH, STRIP_ROWS, pixels);
+}
+
+static bool end_animation_frame(uint32_t frame_ms)
+{
+    lcd_backlight(true);
+    frame_due += frame_ms;
+    while ((int32_t)(frame_due - millis()) > 0) {
+    }
+    return !keys_poll().ok;
+}
+
+static bool play_card_animation(void)
+{
+    static const BootScreen SCREEN = {read_font, show_animation_strip, end_animation_frame};
+    _Static_assert(sizeof strip == BOOT_ANIMATION_STRIP_BYTES, "one strip of the file per read");
+    if (!fat_find(&card_fat, "/kanofw.ani", &font_entry)) {
+        return false;
+    }
+    fat_detect_contiguous(&card_fat, &font_entry);
+    frame_due = millis();
+    return boot_animation_play(&SCREEN, strip);
+}
+
 static const char LOADING_TEXT[] = "Loading music...";
 
 static void show_boot_name(void)
@@ -389,7 +418,9 @@ static void load_library(bool intro)
     card_sectors = status.present && status.failure == SD_OK ? status.card.sectors : 0;
     bool mounted = card_sectors != 0 && fat_mount(&card_fat, (BlockDevice){sdmmc_read, 0});
     if (intro) {
-        show_boot_name();
+        if (!mounted || !play_card_animation()) {
+            show_boot_name();
+        }
         show_load_status(LOADING_TEXT);
     }
     if (mounted) {
