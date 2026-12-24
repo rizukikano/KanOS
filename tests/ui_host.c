@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "boot_animation.h"
 #include "boot_page.h"
 #include "font_file.h"
 #include "usb_panel.h"
@@ -23,6 +24,9 @@ static UsbPanel panel;
 static bool panel_shown;
 static int boot_step = -1;
 static const char *boot_status;
+static FILE *animation;
+static uint16_t animation_pixels[WIDTH * HEIGHT];
+static int animation_frames;
 
 static void advance(uint32_t milliseconds)
 {
@@ -32,8 +36,46 @@ static void advance(uint32_t milliseconds)
     }
 }
 
+static bool read_animation(void *context, uint32_t offset, void *buffer, uint32_t length)
+{
+    (void)context;
+    return fseek(animation, (long)offset, SEEK_SET) == 0 &&
+           fread(buffer, 1, length, animation) == length;
+}
+
+static void show_animation(int top, const uint16_t *pixels)
+{
+    memcpy(animation_pixels + top * WIDTH, pixels, BOOT_ANIMATION_STRIP_BYTES);
+}
+
+static bool end_animation_frame(uint32_t frame_ms)
+{
+    (void)frame_ms;
+    return --animation_frames > 0;
+}
+
+/* FRAMES,PATH: plays that many frames of an animation file and keeps the last one on screen. */
+static int play_animation(const char *text)
+{
+    static const BootScreen SCREEN = {read_animation, show_animation, end_animation_frame};
+    static uint32_t buffer[BOOT_ANIMATION_STRIP_BYTES / 4];
+    const char *comma = strchr(text, ',');
+    animation_frames = atoi(text);
+    animation = comma != NULL ? fopen(comma + 1, "rb") : NULL;
+    if (animation == NULL) {
+        return 64;
+    }
+    bool played = boot_animation_play(&SCREEN, buffer) && animation_frames == 0;
+    fclose(animation);
+    return played ? 0 : 8;
+}
+
 static void render(uint16_t *pixels, int strip_height)
 {
+    if (animation != NULL) {
+        memcpy(pixels, animation_pixels, sizeof animation_pixels);
+        return;
+    }
     for (int top = 0; top < HEIGHT; top += strip_height) {
         Canvas canvas = gfx_canvas(pixels + top * WIDTH, WIDTH, top, strip_height);
         if (boot_step >= 0) {
@@ -110,6 +152,9 @@ static int run(const char *directory, const char *token)
     }
     if (strncmp(token, "row:", 4) == 0) {
         return expect("row", app.views[app.depth - 1].focus, token + 4);
+    }
+    if (strncmp(token, "ani:", 4) == 0) {
+        return play_animation(token + 4);
     }
     if (strncmp(token, "boot:", 5) == 0) {
         const char *comma = strchr(token, ',');

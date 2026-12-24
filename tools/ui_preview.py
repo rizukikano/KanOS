@@ -4,7 +4,7 @@
 
 Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), hold, vol:N, volhold:N
 (volume key held), lock, usb:1 / usb:0 (cable in / out), panel:DAC,STAGE,RATE,BITS,VOLUME (the page of
-a running USB mode, STAGE from UsbStage), boot:STEP,STATUS (the start-up page), t:MS (wait), shot:NAME. volume:N, row:N,
+a running USB mode, STAGE from UsbStage), boot:STEP,STATUS (the start-up page), ani:FRAMES,FILE (a start-up animation file up to that frame), t:MS (wait), shot:NAME. volume:N, row:N,
 position:S, depth:N and request:N fail unless the volume, the highlighted row, the playing position in
 whole seconds, the number of open pages or the AppUsb request is that value.
 Writes build/preview/<name>.png and build/preview/sheet.png. Fails if strip rendering and
@@ -22,6 +22,7 @@ BUILD = ROOT / "build"
 OUT = BUILD / "preview"
 TOOL = BUILD / "ui_host.exe"
 FONT = ROOT / "out" / "sdcard" / "extra.fnt"
+ANIMATION = ROOT / "out" / "sdcard" / "kanofw.ani"
 UI_SOURCES = sorted((ROOT / "src" / "ui").glob("*.c"))
 
 SCENARIOS = [
@@ -94,6 +95,8 @@ SCENARIOS += [
     ["boot:0,", "shot:100_boot_blank", "boot:4,", "shot:101_boot_early", "boot:9,", "shot:102_boot_middle",
      "boot:16,Loading music...", "shot:103_boot_loading", "boot:16,Found 1024 songs", "shot:104_boot_found",
      "boot:16,Library file not found (kanofw.lib)", "shot:105_boot_problem"],
+    [step for frame in (4, 9, 15, 21, 27, 30, 33, 37, 48)
+     for step in (f"ani:{frame},{ANIMATION}", f"shot:106_animation_{frame:02}")],
 ]
 
 
