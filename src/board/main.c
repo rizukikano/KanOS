@@ -22,9 +22,11 @@
 #include "sdmmc.h"
 #include "timing.h"
 #include "updater.h"
+#include "usb_panel.h"
 
 enum {
     STRIP_ROWS = 32,
+    USB_STRIP_ROWS = 2,
     EVENT_CAPACITY = 8,
     POWER_OFF_HOLD_MS = 1500,
     POWER_DEBOUNCE_MS = 30,
@@ -407,41 +409,24 @@ static bool usb_write_sector(void *context, uint32_t lba, const void *buffer)
     return sdmmc_write(context, lba, buffer);
 }
 
-static void usb_screen(const char *first, const char *second)
+static UsbPanel usb_panel;
+
+/* USB audio brings a packet every millisecond and holds only one, so it is polled every few rows. */
+static void draw_usb_rows(int top, int bottom)
 {
-    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-    lcd_draw_text(20, 120, first, 0xFFFF, 0);
-    lcd_draw_text(20, 140, second, 0xFFFF, 0);
+    for (; top < bottom; top += USB_STRIP_ROWS) {
+        Canvas canvas = gfx_canvas(strip, LCD_WIDTH, top, USB_STRIP_ROWS);
+        usb_panel_draw(&usb_panel, &canvas);
+        lcd_blit(0, top, LCD_WIDTH, USB_STRIP_ROWS, strip);
+        usb_poll();
+        playback_service();
+    }
 }
 
-enum {
-    TRACE_MS = 400
-};
-
-static uint32_t trace_drawn_at;
-
-static uint32_t now_for_trace(void)
+static void show_usb_stage(UsbStage stage)
 {
-    return millis();
-}
-
-static void draw_usb_trace(void)
-{
-    trace_drawn_at = millis();
-    UsbTrace trace = usb_trace();
-    char line[40];
-    lcd_fill_rect(0, 170, LCD_WIDTH, 100, 0);
-    text_format(line, sizeof line, "setup %u req %02X rst %u", (unsigned)trace.setups,
-                trace.last_request, (unsigned)trace.resets);
-    lcd_draw_text(10, 172, line, 0xFFFF, 0);
-    text_format(line, sizeof line, "cmd %u op %02X st %u", (unsigned)trace.commands,
-                trace.last_opcode, trace.last_status);
-    lcd_draw_text(10, 192, line, 0xFFFF, 0);
-    text_format(line, sizeof line, "in %u stall %u clr %u", (unsigned)trace.in_packets,
-                (unsigned)trace.stalls, (unsigned)trace.halts_cleared);
-    lcd_draw_text(10, 212, line, 0xFFFF, 0);
-    text_format(line, sizeof line, "msc state %u", trace.msc_state);
-    lcd_draw_text(10, 232, line, 0xFFFF, 0);
+    usb_panel.stage = (uint8_t)stage;
+    draw_usb_rows(0, LCD_HEIGHT);
 }
 
 static void start_app(void)
@@ -466,26 +451,20 @@ static void run_usb_transfer(void)
     }
     save_state();
     playback_shutdown();
-    usb_screen("USB file transfer", "Starting...");
+    usb_panel.dac = false;
+    show_usb_stage(USB_STAGE_STARTING);
     MscDisk disk = {usb_read_sectors, usb_write_sector, card_sectors, 0};
     if (!usb_start(disk)) {
-        usb_screen("USB did not start", "");
+        show_usb_stage(USB_STAGE_FAILED);
         delay_ms(USB_MESSAGE_MS);
     } else {
-        usb_screen("USB file transfer", "Hold OK to finish");
-        trace_drawn_at = 0;
-        bool shown_connected = false;
+        show_usb_stage(USB_STAGE_WAITING);
         uint32_t ok_since = 0;
         bool ok_down = false;
         while (usb_cable_present() && !usb_ejected()) {
             usb_poll();
-            if (now_for_trace() - trace_drawn_at >= TRACE_MS) {
-                draw_usb_trace();
-            }
-            if (usb_configured() && !shown_connected) {
-                usb_screen("Connected to computer", "Eject it there, or hold OK");
-                shown_connected = true;
-                trace_drawn_at = 0;
+            if (usb_configured() && usb_panel.stage != USB_STAGE_ACTIVE) {
+                show_usb_stage(USB_STAGE_ACTIVE);
             }
             Keys keys = keys_poll();
             uint32_t now = millis();
@@ -499,7 +478,7 @@ static void run_usb_transfer(void)
         }
         usb_stop();
     }
-    usb_screen("Updating library...", "");
+    show_usb_stage(USB_STAGE_UPDATING);
     start_app();
     while (keys_poll().ok) {
     }
@@ -515,21 +494,6 @@ static void receive_usb_audio(UsbAudioFormat format, const uint8_t *packet, uint
                           usb_audio_target_frames(format.rate));
 }
 
-static void show_dac_status(const UsbAudioFormat *format)
-{
-    char line[40];
-    lcd_fill_rect(0, 150, LCD_WIDTH, 60, 0);
-    if (format != NULL) {
-        text_format(line, sizeof line, "%u Hz  %u-bit", (unsigned)format->rate,
-                    (unsigned)format->bits);
-        lcd_draw_text(20, 152, line, 0xFFFF, 0);
-    } else {
-        lcd_draw_text(20, 152, "Waiting for sound", 0xFFFF, 0);
-    }
-    text_format(line, sizeof line, "Volume %u", (unsigned)app.player.volume);
-    lcd_draw_text(20, 176, line, 0xFFFF, 0);
-}
-
 static void run_usb_dac(void)
 {
     if (!usb_cable_present()) {
@@ -538,15 +502,17 @@ static void run_usb_dac(void)
     }
     save_state();
     playback_shutdown();
-    usb_screen("USB DAC", "Hold OK to finish");
+    usb_panel.dac = true;
+    usb_panel.volume = app.player.volume;
+    show_usb_stage(USB_STAGE_STARTING);
     if (!usb_start_audio(receive_usb_audio)) {
-        usb_screen("USB did not start", "");
+        show_usb_stage(USB_STAGE_FAILED);
         delay_ms(USB_MESSAGE_MS);
     } else {
         UsbAudioFormat active = {0, 0};
         uint32_t ok_since = 0;
         bool ok_down = false;
-        show_dac_status(NULL);
+        show_usb_stage(USB_STAGE_WAITING);
         while (usb_cable_present()) {
             usb_poll();
             playback_service();
@@ -558,7 +524,9 @@ static void run_usb_dac(void)
                 if (streaming && !playback_stream_open(format.rate, format.bits)) {
                     active = (UsbAudioFormat){0, 0};
                 }
-                show_dac_status(streaming ? &format : NULL);
+                usb_panel.rate = format.rate;
+                usb_panel.bits = format.bits;
+                show_usb_stage(streaming ? USB_STAGE_ACTIVE : USB_STAGE_WAITING);
             }
             uint32_t now = millis();
             Keys keys = keys_poll();
@@ -566,7 +534,8 @@ static void run_usb_dac(void)
                          (repeat_button_update(&volume_down, keys.volume_down, now) ? 1 : 0);
             if (change != 0) {
                 app_key(&app, APP_KEY_VOLUME, change);
-                show_dac_status(active.rate != 0 ? &active : NULL);
+                usb_panel.volume = app.player.volume;
+                draw_usb_rows(USB_PANEL_VOLUME_TOP, USB_PANEL_VOLUME_BOTTOM);
             }
             if (keys.ok && !ok_down) {
                 ok_since = now;
@@ -626,11 +595,18 @@ static bool update_confirmed(void)
     }
 }
 
+static void update_screen(const char *first, const char *second)
+{
+    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
+    lcd_draw_text(20, 120, first, 0xFFFF, 0);
+    lcd_draw_text(20, 140, second, 0xFFFF, 0);
+}
+
 static const char *install_update(void)
 {
     static const char *const REFUSED[] = {NULL, "Not DAP Neo firmware", "kanofw.img is damaged",
                                           "No firmware slots found"};
-    usb_screen("Checking kanofw.img...", "");
+    update_screen("Checking kanofw.img...", "");
     if (!internal_start()) {
         return "Internal storage not found";
     }
@@ -647,14 +623,14 @@ static const char *install_update(void)
     } else {
         text_format(line, sizeof line, "Install other firmware?");
     }
-    usb_screen(line, "Hold OK to install");
+    update_screen(line, "Hold OK to install");
     lcd_draw_text(20, 160, "VOL- to cancel", 0xFFFF, 0);
     if (!update_confirmed()) {
         return "Update cancelled";
     }
-    usb_screen("Installing...", "Do not turn off");
+    update_screen("Installing...", "Do not turn off");
     if (!updater_install(&UPDATE_DEVICE, update_entry.size)) {
-        usb_screen("Update failed. Keep it on", "and run the update again.");
+        update_screen("Update failed. Keep it on", "and run the update again.");
         delay_ms(2 * USB_MESSAGE_MS);
         return "Update failed: run it again";
     }

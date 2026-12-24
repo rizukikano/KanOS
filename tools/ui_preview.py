@@ -3,7 +3,8 @@
     ..\\toolchains\\.venv\\Scripts\\python.exe tools\\ui_preview.py
 
 Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), hold, vol:N, volhold:N
-(volume key held), lock, usb:1 / usb:0 (cable in / out), t:MS (wait), shot:NAME. volume:N, row:N,
+(volume key held), lock, usb:1 / usb:0 (cable in / out), panel:DAC,STAGE,RATE,BITS,VOLUME (the page of
+a running USB mode, STAGE from UsbStage), t:MS (wait), shot:NAME. volume:N, row:N,
 position:S, depth:N and request:N fail unless the volume, the highlighted row, the playing position in
 whole seconds, the number of open pages or the AppUsb request is that value.
 Writes build/preview/<name>.png and build/preview/sheet.png. Fails if strip rendering and
@@ -78,6 +79,12 @@ SCENARIOS += [
     ["hold", "usb:1", "shot:86_usb_over_picker", "w:1", "row:1", "usb:0", "depth:1", "w:1", "row:1"],
     ["w:1", "ok", "back", "w:1", "ok", "w:2", "ok", "hold", "back", "w:3", "ok", "usb:1", "usb:0", "usb:1",
      "shot:87_usb_deep"],
+    ["panel:0,0,0,0,0", "shot:88_transfer_starting", "panel:0,1,0,0,0", "shot:89_transfer_waiting",
+     "panel:0,2,0,0,0", "shot:90_transfer_connected", "panel:0,3,0,0,0", "shot:91_transfer_failed",
+     "panel:0,4,0,0,0", "shot:98_transfer_updating"],
+    ["panel:1,0,0,0,12", "shot:92_dac_starting", "panel:1,1,0,0,0", "shot:93_dac_waiting_muted",
+     "panel:1,2,44100,16,12", "shot:94_dac_playing", "panel:1,2,48000,24,30", "shot:95_dac_playing_loud",
+     "panel:1,3,0,0,12", "shot:96_dac_failed"],
 ]
 
 

@@ -4,6 +4,7 @@
 
 #include "app.h"
 #include "font_file.h"
+#include "usb_panel.h"
 
 enum {
     WIDTH = 240,
@@ -17,6 +18,8 @@ static App app;
 static uint16_t strips[WIDTH * HEIGHT];
 static uint16_t whole[WIDTH * HEIGHT];
 static uint32_t now = 1000;
+static UsbPanel panel;
+static bool panel_shown;
 
 static void advance(uint32_t milliseconds)
 {
@@ -30,13 +33,17 @@ static void render(uint16_t *pixels, int strip_height)
 {
     for (int top = 0; top < HEIGHT; top += strip_height) {
         Canvas canvas = gfx_canvas(pixels + top * WIDTH, WIDTH, top, strip_height);
-        app_draw(&app, &canvas);
+        if (panel_shown) {
+            usb_panel_draw(&panel, &canvas);
+        } else {
+            app_draw(&app, &canvas);
+        }
     }
 }
 
 static int shot(const char *directory, const char *name)
 {
-    render(strips, STRIP);
+    render(strips, panel_shown ? 2 : STRIP);
     render(whole, HEIGHT);
     app_frame_done(&app);
     if (memcmp(strips, whole, sizeof strips) != 0) {
@@ -98,6 +105,16 @@ static int run(const char *directory, const char *token)
     }
     if (strncmp(token, "row:", 4) == 0) {
         return expect("row", app.views[app.depth - 1].focus, token + 4);
+    }
+    if (strncmp(token, "panel:", 6) == 0) {
+        int dac, stage;
+        unsigned rate, bits, volume;
+        if (sscanf(token + 6, "%d,%d,%u,%u,%u", &dac, &stage, &rate, &bits, &volume) != 5) {
+            return 64;
+        }
+        panel = (UsbPanel){dac != 0, (uint8_t)stage, (uint8_t)bits, (uint8_t)volume, rate};
+        panel_shown = true;
+        return 0;
     }
     if (strncmp(token, "depth:", 6) == 0) {
         return expect("depth", app.depth, token + 6);
