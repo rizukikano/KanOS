@@ -18,8 +18,8 @@ Screens are rendered on a PC from the firmware's own UI code with a sample libra
 
 ## Status
 
-**1.0-beta** (build V238; this source builds V240, which adds the name KanOS and updating from the SD
-card and is not released yet). Beta means: every feature below is built and passes the PC checks, but the
+**1.0-beta** (build V238; this source builds V247, which adds the name KanOS, updating from the SD card,
+a choice when USB is plugged in, new USB pages, grouped settings and high-speed USB file transfer, and is not released yet). Beta means: every feature below is built and passes the PC checks, but the
 builds since V205 have had little listening time on a player. Keep the stock image at hand (see
 [Back to stock](#back-to-stock)).
 
@@ -31,7 +31,7 @@ builds since V205 have had little listening time on a player. Keep the stock ima
 | Playback | Gapless, shuffle, repeat, seek, resume after power-off, ReplayGain, 10-band EQ with preamp, high/low gain |
 | Outputs | Headphone jack, Bluetooth headphones, USB DAC |
 | Screens | Now Playing, lock screen with full-width cover, Settings, Diagnostics |
-| Updating | From a `kanofw.img` on the SD card (V240 source; not yet tried on a player) |
+| Updating | From a `kanofw.img` on the SD card (V239 or later; not yet tried on a player) |
 | Power | Screen timeout, sleep timer, auto power-off, low-battery shutdown |
 | Text | Latin built in; Japanese, Chinese, Korean, Cyrillic and Greek with `extra.fnt` |
 
@@ -193,7 +193,7 @@ below.
 4. Unplug USB, put the card back in the player, press the **reset** pinhole, press **Power**.
 
 "KanOS" fades in, then the card is scanned once (this takes a while for a large library) and saved
-to `kanofw.lib`; later starts load that file instead. The bottom of Settings shows `KanOS V240`.
+to `kanofw.lib`; later starts load that file instead. The bottom of Settings → System shows the version, for example `KanOS V247`.
 
 **Updating from the SD card** (V239 or later on the player, no driver or recovery mode needed):
 
@@ -254,9 +254,10 @@ has always been recoverable this way.
 
 Needs `arm-none-eabi-gcc` (found in `..\toolchains\xpack-*` or on `PATH`) and Python 3.8+.
 
-`python build.py --standalone --version 240` writes `out\DP3_V240_standalone.IMG` and the card files in
+`python build.py --standalone --version 247` writes `out\DP3_V247_standalone.IMG` and the card files in
 `out\sdcard\`. The standalone container (`tools/pack.py`) contains no Fosi file and is the only one
-with room for the current code. `python tools\release.py --version 240 --name <name>` then packs
+with room for the current code. `python tools\make_extra_font.py` and `python tools\make_boot_animation.py`
+write the other two card files. `python tools\release.py --version 247 --name <name>` then packs
 the release download, `out\kanofw-<name>.zip`, with the image in it as `kanofw.img`.
 
 Regenerate fonts and icons after changing `tools/make_fonts.py`: `python tools\make_fonts.py`. From a
