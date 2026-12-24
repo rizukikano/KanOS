@@ -1,26 +1,41 @@
-# KanOS
+<div align="center">
 
-Custom firmware for the **Fosi Audio DAP Neo**, written from scratch. Formerly kanofw.
+<img src="assets/screenshots/boot.gif" width="480" alt="KanOS start-up animation: red equalizer bars settle into a line and the name rises from it">
 
-| Home | Now Playing | Lock screen |
-|---|---|---|
-| <img src="assets/screenshots/home.png" width="240" alt="Home screen with the album list"> | <img src="assets/screenshots/now-playing.png" width="240" alt="Now Playing screen with cover and seek bar"> | <img src="assets/screenshots/lock.png" width="240" alt="Lock screen with full-width cover"> |
+**Your Fosi DAP Neo, with firmware written from scratch.**
 
-## Features
+[**Download 1.1-beta**](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) · [Install](#install) · [Full guide](docs/GUIDE.md)
 
-- **Plays** FLAC (up to 24-bit / 192 kHz), WAV, Apple Lossless, AAC and MP3, gapless
-- **Library** of up to 5,000 songs, with cover art, playlists and favorites
-- **Sound:** 10-band EQ, ReplayGain, high/low headphone gain
-- **Outputs:** headphone jack, Bluetooth, USB DAC
-- **Fast USB file transfer** and your own start-up animation
+<img src="assets/screenshots/home.png" width="200" alt="Home screen with the album list">
+<img src="assets/screenshots/now-playing.png" width="200" alt="Now Playing screen with cover and seek bar">
+<img src="assets/screenshots/lock.png" width="200" alt="Lock screen with full-width cover">
+<img src="assets/screenshots/equalizer.png" width="200" alt="Equalizer with frequency, gain and Q per band">
+
+</div>
+
+## What you get
+
+| | What you can do |
+|---|---|
+| **Listen** | Gapless FLAC up to 24-bit / 192 kHz, plus WAV, Apple Lossless, AAC and MP3 |
+| **Keep it all** | Up to 5,000 songs with cover art, playlists and favorites. Japanese, Chinese and Korean titles too |
+| **Tune it** | 10-band EQ, ReplayGain, high and low headphone gain |
+| **Connect** | Wired headphones, Bluetooth, or use the player as a USB DAC for your computer |
+| **Copy fast** | 4.1 MB/s USB file transfer, measured on Windows 11 |
+| **Make it yours** | Turn any GIF or picture into the animation you see at power-on ([how](docs/GUIDE.md#start-up-animation)) |
+
+Formerly kanofw. File names keep the old name, so your settings survive updates.
 
 ## Install
 
+> [!WARNING]
 > **Beta.** It has had little time on a player. Keep a way [back to stock](#back-to-stock).
 
-Download `kanofw-1.1-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) and unzip it. Then use **one** of these.
+Download `kanofw-1.1-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) and unzip it.
 
 ### From Fosi's firmware, without a driver
+
+Start here.
 
 1. Connect the player by USB, with the SD card in it. Two drives appear: **DAP Sys** and the SD card.
 2. Copy `kanofw.img` to **DAP Sys** and rename it to `RKNANOFW.IMG`.
@@ -31,7 +46,10 @@ Download `kanofw-1.1-beta.zip` from the [latest release](https://github.com/rizu
 
 ### Over USB recovery mode
 
-Use this if the steps above did not work. Needs [Python 3.8+](https://www.python.org/downloads/).
+<details>
+<summary>Use this if the steps above did not work</summary>
+
+Needs [Python 3.8+](https://www.python.org/downloads/).
 
 1. Install Rockchip **DriverAssistant** (once per PC), from the [drivers folder](https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool/tree/main/drivers).
 2. Double-click `Install kanofw.cmd`.
@@ -39,13 +57,20 @@ Use this if the steps above did not work. Needs [Python 3.8+](https://www.python
 4. Press **Flash**. Turn the player off, unplug it, hold **VOL+ VOL- OK**, plug in USB, release after 3-5 seconds.
 5. When it restarts, unplug, put the card back, press **reset**, then **Power**.
 
+</details>
+
 ### Update from the SD card
+
+<details>
+<summary>Already on KanOS 1.1 or newer? Update with the SD card</summary>
 
 Copy `kanofw.img` to the SD card, then **Settings → System → Update from SD card** and hold **OK**. ([Details](docs/GUIDE.md#updating); not yet tried on a player.)
 
+</details>
+
 ### Back to stock
 
-Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool): enter recovery mode as in step 4 above, then run `python restore-stock.py`.
+Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool): enter recovery mode as in step 4 of [Over USB recovery mode](#over-usb-recovery-mode), then run `python restore-stock.py`.
 
 ## Basic controls
 
