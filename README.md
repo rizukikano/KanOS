@@ -1,15 +1,12 @@
 <div align="center">
 
-<img src="assets/screenshots/boot.gif" width="480" alt="KanOS start-up animation: red equalizer bars settle into a line and the name rises from it">
+<img src="assets/screenshots/banner.webp" width="840" alt="KanOS on the Fosi DAP Neo: the album list, Now Playing and the lock screen">
 
 **Your Fosi DAP Neo, with firmware written from scratch.**
 
-[**Download 1.1-beta**](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) · [Install](#install) · [Full guide](docs/GUIDE.md)
+### [Download 1.1-beta](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta)
 
-<img src="assets/screenshots/home.png" width="180" alt="Home screen with the album list">
-<img src="assets/screenshots/now-playing.png" width="180" alt="Now Playing screen with cover and seek bar">
-<img src="assets/screenshots/lock.png" width="180" alt="Lock screen with full-width cover">
-<img src="assets/screenshots/equalizer.png" width="180" alt="Equalizer with frequency, gain and Q per band">
+[Install](#install) · [Controls](#basic-controls) · [Full guide](docs/GUIDE.md)
 
 </div>
 
