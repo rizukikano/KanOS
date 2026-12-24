@@ -79,7 +79,6 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 
 ## Known issues
 
-- Crackling has been heard on the first song after power-on.
 - Long song lists show at most 1,024 songs.
 - No Ogg/Opus or HE-AAC.
 

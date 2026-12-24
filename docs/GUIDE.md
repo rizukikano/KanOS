@@ -22,7 +22,6 @@ Album art comes from the picture embedded in an album's first track. If that is 
 
 ## Known issues
 
-- Crackling has been heard on the first song after power-on, suspected with 24-bit / 96 kHz files. Not yet pinned down.
 - All songs, a genre, a playlist and the queue show at most 1,024 songs.
 - FLAC above 48 kHz is decoded on the first core, so scrolling can stutter the audio with those files.
 - Not supported: Ogg/Opus, HE-AAC, FLAC inside MP4, more than two channels, interlaced or 16-bit PNG covers, CMYK JPEG covers.
