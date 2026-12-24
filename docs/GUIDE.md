@@ -163,7 +163,7 @@ next to your music:
 |---|---|---|
 | `kanofw.sav` | 8 KB | Settings, likes, Recent, EQ, resume point. Without it nothing is saved |
 | `kanofw.lib` | 512 KB | The saved library. Without it every start rescans the card |
-| `kanofw.c1` | 6 KB | FLAC decoding on the second core. Without it FLAC still plays, on the first core |
+| `kanofw.c1` | 7 KB | FLAC decoding on the second core. Without it FLAC still plays, on the first core |
 | `extra.fnt` | 4.5 MB | Japanese, Chinese, Korean, Cyrillic, Greek. Without it those show as `?` |
 | `kanofw.ani` | 3.7 MB | The [start-up animation](#start-up-animation). Without it the built-in one plays |
 
@@ -382,7 +382,7 @@ first core.
 
 Needs `arm-none-eabi-gcc` (found in `..\toolchains\xpack-*` or on `PATH`) and Python 3.8+.
 
-`python build.py --standalone --version 247` writes `out\DP3_V247_standalone.IMG` and the card files in
+`python build.py --standalone --version 258` writes `out\DP3_V258_standalone.IMG` and the card files in
 `out\sdcard\`. The standalone container (`tools/pack.py`) contains no Fosi file and is the only one
 with room for the current code. `python tools\make_extra_font.py` and `python tools\make_boot_animation.py`
 write the other two card files. `python tools\release.py --version 247 --name <name>` then packs

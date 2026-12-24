@@ -4,7 +4,7 @@
 
 **Your Fosi DAP Neo, with firmware written from scratch.**
 
-### [Download 1.1-beta](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta)
+### [Download 1.2-beta](https://github.com/rizukikano/KanOS/releases/tag/1.2-beta)
 
 [Install](#install) · [Controls](#basic-controls) · [Full guide](docs/GUIDE.md)
 
@@ -28,7 +28,7 @@ Formerly kanofw. File names keep the old name, so your settings survive updates.
 > [!WARNING]
 > **Beta.** It has had little time on a player. Keep a way [back to stock](#back-to-stock).
 
-Download `kanofw-1.1-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) and unzip it.
+Download `kanofw-1.2-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.2-beta) and unzip it.
 
 ### From Fosi's firmware, without a driver
 
@@ -59,7 +59,7 @@ Needs [Python 3.8+](https://www.python.org/downloads/).
 <details>
 <summary>Already on KanOS 1.1 or newer? Update with the SD card</summary>
 
-Copy `kanofw.img` to the SD card, then **Settings → System → Update from SD card** and hold **OK**. ([Details](docs/GUIDE.md#updating).)
+Copy `kanofw.img` and `sdcard\kanofw.c1` to the top folder of the SD card, then **Settings → System → Update from SD card** and hold **OK**. ([Details](docs/GUIDE.md#updating).)
 
 </details>
 
@@ -88,7 +88,7 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 ## More
 
 - [Full guide](docs/GUIDE.md): all controls, every feature, building and testing
-- Build: `python build.py --standalone --version 247`
+- Build: `python build.py --standalone --version 258`
 
 ## License
 
