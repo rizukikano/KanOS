@@ -18,8 +18,7 @@ Screens are rendered on a PC from the firmware's own UI code with a sample libra
 
 ## Status
 
-**1.0-beta** (build V238; this source builds V247, which adds the name KanOS, updating from the SD card,
-a choice when USB is plugged in, new USB pages, grouped settings and high-speed USB file transfer, and is not released yet). Beta means: every feature below is built and passes the PC checks, but the
+**1.1-beta** (build V247). Beta means: every feature below is built and passes the PC checks, but the
 builds since V205 have had little listening time on a player. Keep the stock image at hand (see
 [Back to stock](#back-to-stock)).
 
@@ -165,12 +164,12 @@ The player's own updater installs the image. This has worked on a player.
 1. **Download** the release zip below and unzip it. In a build of your own the image is
    `out\DP3_V<version>_standalone.IMG`.
 2. Connect the player by USB. Its system drive appears as **DAP Sys**.
-3. Copy the image (`kanofw.img`, or `kanofw-1.0-beta.IMG` in the beta zip) to the top folder of
+3. Copy the image (`kanofw.img` in the release zip) to the top folder of
    DAP Sys, named exactly `RKNANOFW.IMG`.
 4. Put the [card files](#card-files) on the SD card: `python flasher.py --card E:\`, with the card's
    drive letter.
 5. Eject both drives, unplug USB and **take the SD card out**.
-6. Press the **reset** pinhole once, then **Power**. "KanOS" (the beta shows "kanofw") fades in.
+6. Press the **reset** pinhole once, then **Power**. "KanOS" fades in.
 7. Hold Power to turn the player off, put the card back and press Power.
 
 If Fosi's screen appears instead, nothing was installed. If the screen stays black, flash over USB as
@@ -178,7 +177,7 @@ below.
 
 ### Over USB recovery mode
 
-1. **Download** `kanofw-1.0-beta.zip` from the [1.0-beta release](https://github.com/rizukikano/KanOS/releases/tag/1.0-beta)
+1. **Download** `kanofw-1.1-beta.zip` from the [1.1-beta release](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta)
    and unzip it.
 2. **USB driver (once per PC)**: install Rockchip's **DriverAssistant** (v5.x, `DriverInstall.exe` →
    Install Driver), from the `drivers` folder of the
