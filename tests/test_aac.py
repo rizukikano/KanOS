@@ -632,6 +632,10 @@ class AacTest(unittest.TestCase):
         pcm = np.frombuffer(rest[:tail if tail >= 0 else len(rest)], dtype="<i4").reshape(-1, 2)
         return fields, pcm.astype(np.float64), footer
 
+    def without_edits(self, path):
+        """The same file with its edit list hidden, so that nothing is trimmed."""
+        return self.save(Path(path).read_bytes().replace(b"edts", b"free"))
+
     def compare(self, path, rate, channels, tolerance=TOLERANCE, stats=None):
         fields, ours, footer = self.decode(path)
         self.assertEqual(fields["open"], "1")
@@ -797,22 +801,43 @@ class AacTest(unittest.TestCase):
         for position in (0, 1, 23, 500, 1234, 2000, duration - 100):
             with self.subTest(position=position):
                 _, tail, footer = self.decode(path, "seek", str(position))
-                unit = position * 44100 // 1000 // 1024
                 self.assertEqual(footer["errors"], "0")
-                self.assertTrue(np.array_equal(tail, whole[unit * 1024:]))
+                self.assertTrue(np.array_equal(tail, whole[position * 44100 // 1000:]))
 
     def test_seeking_to_or_past_the_end_reads_nothing(self):
         path = self.encode(music(1.0, 44100, 2), 44100, ["-b:a", "96k"])
         fields, whole, _ = self.decode(path)
-        blocks = len(whole) // 1024
-        end_ms = blocks * 1024 * 1000 // 44100 + 1
+        end_ms = len(whole) * 1000 // 44100 + 1
         for position in (end_ms, end_ms + 5000, 4000000000):
             with self.subTest(position=position):
                 _, tail, footer = self.decode(path, "seek", str(position))
                 self.assertEqual(len(tail), 0)
                 self.assertEqual(footer["end"], "0")
         _, tail, _ = self.decode(path, "seek", str(end_ms - 10))
-        self.assertEqual(len(tail), 1024)
+        self.assertEqual(len(tail), len(whole) - (end_ms - 10) * 44100 // 1000)
+
+    def test_songs_cut_from_one_recording_join_without_a_gap(self):
+        whole = music(3.0, 44100, 2)
+        for cuts in ((40000, 90001), (44032, 88064), (1023, 70000)):
+            for options in ([], ["-movie_timescale", "44100"]):
+                with self.subTest(cuts=cuts, options=options):
+                    parts = np.split(whole, cuts)
+                    decoded = [self.decode(self.encode(part, 44100, ["-b:a", "320k", *options]))[1]
+                               for part in parts]
+                    self.assertEqual([len(part) for part in decoded], [len(part) for part in parts])
+                    error = np.concatenate(decoded) - whole * 32767
+                    self.assertLess(np.abs(error[1024:-1024]).mean(), 200)
+
+    def test_itunes_padding_picks_the_same_samples(self):
+        path = self.without_edits(self.encode(music(1.0, 44100, 2), 44100, ["-aac_pns", "0"]))
+        _, raw, _ = self.decode(path)
+        for start, length in ((2112, 30000), (0, 1024), (1024, 44100), (5, 10**9)):
+            with self.subTest(start=start, length=length):
+                _, pcm, _ = self.decode(path, "music", f"{start},{length}")
+                self.assertTrue(np.array_equal(pcm, raw[start:start + length]))
+        for start, length in ((2112, 0), (10**8, 1000)):
+            _, pcm, _ = self.decode(path, "music", f"{start},{length}")
+            self.assertTrue(np.array_equal(pcm, raw))
 
     def test_small_output_buffers_are_rejected(self):
         path = self.encode(music(0.5, 44100, 2), 44100, ["-b:a", "96k"])
@@ -822,7 +847,8 @@ class AacTest(unittest.TestCase):
         self.assertIn(b"capacity_result=1024", result.stdout)
 
     def test_a_broken_access_unit_is_skipped_and_decoding_continues(self):
-        path = self.encode(music(2.0, 44100, 2, clicks=True), 44100, ["-b:a", "96k", "-aac_pns", "0"])
+        path = self.without_edits(self.encode(music(2.0, 44100, 2, clicks=True), 44100,
+                                              ["-b:a", "96k", "-aac_pns", "0"]))
         raw = bytearray(path.read_bytes())
         stbl = find_box(bytes(raw), ["moov", "trak", "mdia", "minf", "stbl"])
         stsz = find_box(bytes(raw), ["stsz"], stbl[1], stbl[2])
@@ -884,8 +910,8 @@ class AacTest(unittest.TestCase):
                 self.assertEqual(fields["open"], "0")
 
     def test_box_layouts_do_not_change_the_decoded_audio(self):
-        path = self.encode(music(5.0, 44100, 2, clicks=True), 44100,
-                           ["-b:a", "96k", "-aac_pns", "0"])
+        path = self.without_edits(self.encode(music(5.0, 44100, 2, clicks=True), 44100,
+                                              ["-b:a", "96k", "-aac_pns", "0"]))
         raw = path.read_bytes()
         units = parse_units(raw)
         self.assertGreater(len(units), 200)
@@ -933,7 +959,8 @@ class AacTest(unittest.TestCase):
         self.assertEqual(int(summary["mismatches"]), 0)
 
     def test_rebuilt_files_are_valid_for_ffmpeg_too(self):
-        path = self.encode(music(1.5, 44100, 2, clicks=True), 44100, ["-b:a", "96k", "-aac_pns", "0"])
+        path = self.without_edits(self.encode(music(1.5, 44100, 2, clicks=True), 44100,
+                                              ["-b:a", "96k", "-aac_pns", "0"]))
         units = parse_units(path.read_bytes())
         header, _, _ = self.run_mp4(path)
         config = bytes.fromhex(header["config"])[:2]

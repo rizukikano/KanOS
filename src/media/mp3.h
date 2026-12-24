@@ -55,12 +55,17 @@ typedef struct Mp3Stream {
     const ByteSource *source;
     uint32_t position;
     uint32_t audio_offset;
+    uint32_t audio_end;
+    int32_t delay;
+    int32_t skip;
+    int32_t tail;
     uint32_t sample_rate;
     uint8_t channels;
     uint8_t bits;
     uint8_t version;
     uint8_t band_table;
     bool locked;
+    bool in_step;
     uint8_t scfsi[2];
     uint32_t input_offset;
     uint32_t input_length;

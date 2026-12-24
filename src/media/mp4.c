@@ -8,7 +8,12 @@
 
 enum {
     BOX_MOOV = FOURCC('m', 'o', 'o', 'v'),
+    BOX_MVHD = FOURCC('m', 'v', 'h', 'd'),
+    BOX_MVEX = FOURCC('m', 'v', 'e', 'x'),
+    BOX_MDAT = FOURCC('m', 'd', 'a', 't'),
     BOX_TRAK = FOURCC('t', 'r', 'a', 'k'),
+    BOX_EDTS = FOURCC('e', 'd', 't', 's'),
+    BOX_ELST = FOURCC('e', 'l', 's', 't'),
     BOX_MDIA = FOURCC('m', 'd', 'i', 'a'),
     BOX_MDHD = FOURCC('m', 'd', 'h', 'd'),
     BOX_HDLR = FOURCC('h', 'd', 'l', 'r'),
@@ -23,6 +28,9 @@ enum {
     BOX_WAVE = FOURCC('w', 'a', 'v', 'e'),
     BOX_MP4A = FOURCC('m', 'p', '4', 'a'),
     BOX_ALAC = FOURCC('a', 'l', 'a', 'c'),
+    BOX_FLAC = FOURCC('f', 'L', 'a', 'C'),
+    BOX_DFLA = FOURCC('d', 'f', 'L', 'a'),
+    FLAC_INFO_BYTES = 34,
     HANDLER_SOUND = FOURCC('s', 'o', 'u', 'n'),
     BOX_HEADER_BYTES = 8,
     BOX_WIDE_HEADER_BYTES = 16,
@@ -53,11 +61,15 @@ typedef struct Mp4Box {
 typedef struct Mp4Scan {
     Mp4Track *track;
     uint32_t budget;
+    uint32_t movie_timescale;
+    uint32_t edit_offset;
     bool audio;
     bool have_header;
     bool have_sizes;
     bool have_runs;
     bool have_chunks;
+    bool fragmented;
+    bool flac_found;
     bool done;
 } Mp4Scan;
 
@@ -372,6 +384,42 @@ static bool parse_mdhd(Mp4Scan *scan, const Mp4Box *box)
     return scan->have_header;
 }
 
+static void parse_mvhd(Mp4Scan *scan, const Mp4Box *box)
+{
+    uint8_t data[24];
+    if (box->end - box->body >= sizeof data &&
+        fetch(scan->track->source, box->body, data, sizeof data)) {
+        scan->movie_timescale = be32(data + (data[0] == 1 ? 20 : 12));
+    }
+}
+
+/* The part of the track that is music: encoders put their delay in front of it. The edit's length
+   is in the movie's timescale, often only milliseconds. When the track ends within that rounding,
+   its own end is the exact one. */
+static void read_edit(Mp4Scan *scan)
+{
+    uint8_t data[28];
+    Mp4Track *track = scan->track;
+    if (scan->edit_offset == 0 || scan->movie_timescale == 0 ||
+        !fetch(track->source, scan->edit_offset, data, sizeof data) || be32(data + 4) != 1) {
+        return;
+    }
+    bool wide = data[0] == 1;
+    if (wide && (be32(data + 8) != 0 || be32(data + 16) != 0)) {
+        return;
+    }
+    uint32_t length = be32(data + (wide ? 12 : 8));
+    uint32_t start = be32(data + (wide ? 20 : 12));
+    if (start > INT32_MAX || length == 0) {
+        return;
+    }
+    uint64_t end = start + (uint64_t)length * track->timescale / scan->movie_timescale;
+    uint64_t rounding = track->timescale / scan->movie_timescale + 1;
+    bool same_end = end <= track->duration + rounding && track->duration <= end + rounding;
+    track->edit_start = start;
+    track->edit_end = same_end ? track->duration : end;
+}
+
 static void parse_hdlr(Mp4Scan *scan, const Mp4Box *box)
 {
     uint8_t data[12];
@@ -526,6 +574,19 @@ static void parse_alac_config(Mp4Scan *scan, const Mp4Box *box)
     }
 }
 
+/* Version and flags, then FLAC metadata blocks. The first one is the stream info. */
+static void parse_flac_config(Mp4Scan *scan, const Mp4Box *box)
+{
+    uint8_t header[8];
+    Mp4Track *track = scan->track;
+    if (box->end - box->body >= sizeof header + FLAC_INFO_BYTES &&
+        fetch(track->source, box->body, header, sizeof header) &&
+        (be32(header + 4) & 0x7FFFFFFFu) == FLAC_INFO_BYTES) {
+        track->info_offset = box->body + (uint32_t)sizeof header;
+        track->codec = MP4_CODEC_FLAC;
+    }
+}
+
 static void visit_entry_children(Mp4Scan *scan, uint32_t entry_type, uint32_t start, uint32_t end,
                                  int depth)
 {
@@ -538,6 +599,8 @@ static void visit_entry_children(Mp4Scan *scan, uint32_t entry_type, uint32_t st
             parse_esds(scan, &box);
         } else if (entry_type == BOX_ALAC && box.type == BOX_ALAC) {
             parse_alac_config(scan, &box);
+        } else if (entry_type == BOX_FLAC && box.type == BOX_DFLA) {
+            parse_flac_config(scan, &box);
         } else if (box.type == BOX_WAVE) {
             visit_entry_children(scan, entry_type, box.body, box.end, depth + 1);
         }
@@ -578,7 +641,7 @@ static void parse_stsd(Mp4Scan *scan, const Mp4Box *box, int depth)
     for (uint32_t index = 0; index < count && scan->track->codec == MP4_CODEC_NONE &&
                              read_box(scan->track->source, offset, box->end, &entry);
          index++) {
-        if (entry.type == BOX_MP4A || entry.type == BOX_ALAC) {
+        if (entry.type == BOX_MP4A || entry.type == BOX_ALAC || entry.type == BOX_FLAC) {
             parse_sample_entry(scan, &entry, offset, depth);
         }
         offset = entry.end;
@@ -590,6 +653,7 @@ static void begin_track(Mp4Scan *scan)
     const ByteSource *source = scan->track->source;
     memset(scan->track, 0, sizeof *scan->track);
     scan->track->source = source;
+    scan->edit_offset = 0;
     scan->audio = false;
     scan->have_header = false;
     scan->have_sizes = false;
@@ -612,15 +676,39 @@ static void visit_boxes(Mp4Scan *scan, uint32_t start, uint32_t end, int depth)
         scan->budget--;
         switch (box.type) {
         case BOX_MOOV:
+        case BOX_EDTS:
         case BOX_MDIA:
         case BOX_MINF:
         case BOX_STBL:
             visit_boxes(scan, box.body, box.end, depth + 1);
             break;
         case BOX_TRAK:
+            if (scan->flac_found) {
+                break;
+            }
             begin_track(scan);
             visit_boxes(scan, box.body, box.end, depth + 1);
             scan->done = track_usable(scan);
+            scan->flac_found = scan->audio && scan->have_header &&
+                               scan->track->codec == MP4_CODEC_FLAC;
+            if (scan->done) {
+                read_edit(scan);
+            }
+            break;
+        case BOX_MVHD:
+            parse_mvhd(scan, &box);
+            break;
+        case BOX_MVEX:
+            scan->fragmented = true;
+            break;
+        case BOX_MDAT:
+            if (scan->fragmented && scan->flac_found) {
+                scan->track->frames_offset = box.body;
+                scan->done = true;
+            }
+            break;
+        case BOX_ELST:
+            scan->edit_offset = box.body;
             break;
         case BOX_MDHD:
             parse_mdhd(scan, &box);

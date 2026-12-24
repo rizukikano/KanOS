@@ -146,6 +146,85 @@ class Mp3Test(unittest.TestCase):
         loud = np.clip(music(1.5, 44100, 2, seed=4, clicks=True) * 2.2, -0.99, 0.99)
         self.check(loud, 44100, 2)
 
+    def lame(self, samples, rate, *options):
+        path = Path(self.directory.name) / "source.mp3"
+        pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(rate), "-ac",
+                        str(pcm.shape[1]), "-i", "-", "-c:a", "libmp3lame", *options, str(path)],
+                       input=pcm.tobytes(), check=True)
+        return path.read_bytes()
+
+    def padding_field(self, data):
+        """Where the LAME header keeps its 3 bytes of delay and padding."""
+        info = max(data.find(b"Xing", 0, 400), data.find(b"Info", 0, 400))
+        self.assertEqual(data[info + 4:info + 8], b"\x00\x00\x00\x0f")
+        return info + 8 + 4 + 4 + 100 + 4 + 21
+
+    def declared_length(self, data, frame_samples):
+        """The song's length according to its own header."""
+        field = self.padding_field(data)
+        frames = int.from_bytes(data[field - 133:field - 129], "big")
+        delay = data[field] << 4 | data[field + 1] >> 4
+        return frames * frame_samples - delay - ((data[field + 1] & 0xF) << 8 | data[field + 2])
+
+    def test_songs_cut_from_one_recording_join_without_a_gap(self):
+        checked = 0
+        for rate, channels, options in ((44100, 2, ("-b:a", "320k")), (48000, 2, ("-q:a", "0")),
+                                        (44100, 1, ("-b:a", "192k")), (22050, 2, ("-b:a", "160k"))):
+            whole = music(4.0, rate, channels)
+            for cuts in ((34860, 82592), (1152 * 20, 1152 * 40), (700, 30000)):
+                with self.subTest(rate=rate, channels=channels, cuts=cuts):
+                    for part in np.split(whole, cuts):
+                        data = self.lame(part, rate, *options)
+                        _, pcm, _ = self.decode(self.save(data))
+                        self.assertEqual(len(pcm), self.declared_length(data, 1152 if rate > 24000
+                                                                        else 576))
+                        for tag in (b"TAG" + bytes(125), b"APETAGEX" + bytes(300), bytes(5000)):
+                            _, tagged, _ = self.decode(self.save(data + tag))
+                            self.assertTrue(np.array_equal(pcm, tagged))
+                        field = self.padding_field(data)
+                        if ((data[field + 1] & 0xF) << 8 | data[field + 2]) % 576 == 529:
+                            continue  # ffmpeg rounds small paddings down to whole granules
+                        checked += 1
+                        self.assertEqual(len(pcm), len(part))
+                        wanted = part[:, 0] * 32767
+                        errors = [np.abs(np.roll(pcm[:, 0], shift) - wanted)[2:-2].mean()
+                                  for shift in (-1, 0, 1)]
+                        self.assertEqual(int(np.argmin(errors)), 1, errors)
+        self.assertGreater(checked, 25)
+
+    def test_every_padding_length_ends_on_the_last_sample(self):
+        data = bytearray(self.lame(music(1.0, 44100, 2), 44100, "-b:a", "128k"))
+        field = self.padding_field(data)
+        delay = data[field] << 4 | data[field + 1] >> 4
+        lengths = {}
+        for padding in (0, 1, 528, 529, 530, 1681, 1682, 2833, 4095):
+            data[field + 1] = (delay & 0xF) << 4 | padding >> 8
+            data[field + 2] = padding & 0xFF
+            lengths[padding] = len(self.decode(self.save(bytes(data)))[1])
+        for padding in (1, 528, 530, 1681, 1682, 2833, 4095):
+            self.assertEqual(lengths[padding], lengths[529] + 529 - padding)
+        self.assertEqual(lengths[0], lengths[529])
+
+    def test_unknown_delay_from_old_ffmpeg_copies(self):
+        data = bytearray(self.lame(music(1.0, 44100, 2), 44100, "-b:a", "128k"))
+        field = self.padding_field(data)
+        _, trimmed, _ = self.decode(self.save(bytes(data)))
+        for marker in (bytes([0xDE, 0xF0 | data[field + 1] & 0xF, data[field + 2]]), bytes(3)):
+            data[field:field + 3] = marker
+            _, untouched, _ = self.decode(self.save(bytes(data)))
+            self.assertEqual(len(untouched) % 1152, 0)
+            self.assertTrue(np.array_equal(untouched[1105:1105 + len(trimmed)], trimmed))
+
+    def test_the_end_is_trimmed_after_a_seek_too(self):
+        data = self.lame(music(3.0, 44100, 2, clicks=True), 44100, "-q:a", "4")
+        path = self.save(data)
+        _, whole, _ = self.decode(path)
+        _, tail, _ = self.decode(path, "seek", str(len(data) * 2 // 3))
+        settled = tail[6 * 1152:]
+        self.assertGreater(len(settled), 10000)
+        self.assertLessEqual(np.abs(settled - whole[len(whole) - len(settled):]).max(), 1.0)
+
     def test_leading_id3_tag_is_skipped(self):
         data = encode(music(1.0, 44100, 2), 44100)
         body = b"\xff\xfb\x90\x00" * 300

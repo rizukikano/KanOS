@@ -1131,6 +1131,23 @@ static int decode_unit(AacStream *stream, uint32_t index, int32_t *left, int32_t
     return AAC_MAX_BLOCK;
 }
 
+static uint32_t decoded_samples(const AacStream *stream)
+{
+    uint32_t units = stream->track.sample_count;
+    return units < UINT32_MAX / AAC_MAX_BLOCK ? units * AAC_MAX_BLOCK : UINT32_MAX;
+}
+
+void aac_set_music(AacStream *stream, uint32_t start, uint32_t length)
+{
+    uint32_t decoded = decoded_samples(stream);
+    if (length == 0 || start >= decoded) {
+        return;
+    }
+    stream->start = start;
+    stream->end = length < decoded - start ? start + length : decoded;
+    stream->from = start;
+}
+
 bool aac_open(AacStream *stream, const ByteSource *source)
 {
     memset(stream, 0, sizeof *stream);
@@ -1141,18 +1158,25 @@ bool aac_open(AacStream *stream, const ByteSource *source)
     }
     stream->bits = 16;
     stream->noise_state = 0x1F2E3D4Cu;
+    const Mp4Track *track = &stream->track;
+    stream->end = decoded_samples(stream);
+    if (track->timescale == stream->sample_rate && track->edit_end <= UINT32_MAX) {
+        aac_set_music(stream, (uint32_t)track->edit_start,
+                      (uint32_t)(track->edit_end - track->edit_start));
+    }
     return true;
 }
 
 uint32_t aac_duration_ms(const AacStream *stream)
 {
-    return mp4_duration_ms(&stream->track);
+    return (uint32_t)((uint64_t)(stream->end - stream->start) * 1000u / stream->sample_rate);
 }
 
 void aac_seek_ms(AacStream *stream, uint32_t position_ms)
 {
-    uint64_t unit = (uint64_t)position_ms * stream->sample_rate / 1000u / AAC_MAX_BLOCK;
-    stream->next_unit = unit >= stream->track.sample_count ? stream->track.sample_count : (uint32_t)unit;
+    uint64_t wanted = stream->start + (uint64_t)position_ms * stream->sample_rate / 1000u;
+    stream->from = wanted < stream->end ? (uint32_t)wanted : stream->end;
+    stream->next_unit = stream->from / AAC_MAX_BLOCK;
     stream->preroll = stream->next_unit > 0 && stream->next_unit < stream->track.sample_count;
     reset_state(stream);
 }
@@ -1162,14 +1186,27 @@ int aac_read_block(AacStream *stream, int32_t *left, int32_t *right, int capacit
     if (capacity < AAC_MAX_BLOCK) {
         return AAC_ERROR;
     }
-    if (stream->next_unit >= stream->track.sample_count) {
-        return AAC_END;
+    while (stream->next_unit < stream->track.sample_count &&
+           stream->next_unit * AAC_MAX_BLOCK < stream->end) {
+        if (stream->preroll) {
+            stream->preroll = false;
+            decode_unit(stream, stream->next_unit - 1, left, right);
+        }
+        uint32_t base = stream->next_unit * AAC_MAX_BLOCK;
+        int result = decode_unit(stream, stream->next_unit, left, right);
+        stream->next_unit = result == AAC_END ? stream->track.sample_count : stream->next_unit + 1;
+        if (result <= 0) {
+            return result;
+        }
+        uint32_t last = stream->end - base < AAC_MAX_BLOCK ? stream->end - base : AAC_MAX_BLOCK;
+        uint32_t first = stream->from > base ? stream->from - base : 0;
+        if (first < last) {
+            if (first > 0) {
+                memmove(left, left + first, (last - first) * sizeof left[0]);
+                memmove(right, right + first, (last - first) * sizeof right[0]);
+            }
+            return (int)(last - first);
+        }
     }
-    if (stream->preroll) {
-        stream->preroll = false;
-        decode_unit(stream, stream->next_unit - 1, left, right);
-    }
-    int result = decode_unit(stream, stream->next_unit, left, right);
-    stream->next_unit = result == AAC_END ? stream->track.sample_count : stream->next_unit + 1;
-    return result;
+    return AAC_END;
 }

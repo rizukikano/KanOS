@@ -55,7 +55,8 @@ typedef enum Field {
     FIELD_YEAR,
     FIELD_GENRE,
     FIELD_GAIN_TRACK,
-    FIELD_GAIN_ALBUM
+    FIELD_GAIN_ALBUM,
+    FIELD_ITUNES_PADDING
 } Field;
 
 static const char *const ID3V1_GENRES[GENRE_TABLE_SIZE] = {
@@ -930,6 +931,24 @@ static void read_alac_config(const uint8_t *data, uint32_t length, Mp4Track *tra
     track->sample_rate = sample_rate;
 }
 
+static void read_flac_config(const uint8_t *info, uint32_t length, Mp4Track *track)
+{
+    if (length < 34) {
+        return;
+    }
+    uint32_t packed = be32(info + 10);
+    track->sample_rate = packed >> 12;
+    track->channels = (uint8_t)(((packed >> 9) & 7u) + 1u);
+    track->bits = (uint8_t)(((packed >> 4) & 31u) + 1u);
+    track->playable = track->channels <= 2;
+    uint64_t total = (uint64_t)(packed & 15u) << 32 | be32(info + 14);
+    if (total != 0 && track->sample_rate != 0) {
+        /* Streaming downloads leave the track's own length at 0. */
+        track->duration = total;
+        track->timescale = track->sample_rate;
+    }
+}
+
 static void read_stsd(Reader *reader, const Mp4Box *box, Mp4Track *track)
 {
     uint8_t *data = reader->buffer;
@@ -938,7 +957,8 @@ static void read_stsd(Reader *reader, const Mp4Box *box, Mp4Track *track)
         return;
     }
     bool alac = same(data + 12, "alac", 4);
-    if (!alac && !same(data + 12, "mp4a", 4)) {
+    bool flac = same(data + 12, "fLaC", 4);
+    if (!alac && !flac && !same(data + 12, "mp4a", 4)) {
         return;
     }
     uint32_t entry_end = 8 + min_u32(be32(data + 8), length - 8);
@@ -953,6 +973,10 @@ static void read_stsd(Reader *reader, const Mp4Box *box, Mp4Track *track)
         }
         if (alac && same(data + child + 4, "alac", 4)) {
             read_alac_config(data + child + 12, size < 12 ? 0 : size - 12, track);
+            return;
+        }
+        if (flac && same(data + child + 4, "dfLa", 4)) {
+            read_flac_config(data + child + 16, size < 16 ? 0 : size - 16, track);
             return;
         }
         if (!alac && same(data + child + 4, "esds", 4)) {
@@ -1058,6 +1082,31 @@ static void read_mp4_genre(Reader *reader, uint32_t offset, uint32_t length, Tra
     }
 }
 
+/* " 00000000 00000840 000002CC 0000000000B54C84 ...": unused, samples in front, samples behind and
+   the music's length, in hexadecimal. */
+static void store_itunes_padding(TrackTags *tags, const uint8_t *text, uint32_t length)
+{
+    uint64_t numbers[4] = {0, 0, 0, 0};
+    int count = 0;
+    bool inside = false;
+    for (uint32_t index = 0; index < length && count < 4; index++) {
+        uint8_t letter = text[index] | 0x20;
+        bool decimal = letter >= '0' && letter <= '9';
+        if (decimal || (letter >= 'a' && letter <= 'f')) {
+            numbers[count] = numbers[count] << 4 | (uint32_t)(letter - (decimal ? '0' : 'a' - 10));
+            inside = true;
+        } else {
+            count += inside ? 1 : 0;
+            inside = false;
+        }
+    }
+    count += inside ? 1 : 0;
+    if (count == 4 && numbers[1] <= UINT16_MAX && numbers[3] <= UINT32_MAX) {
+        tags->music_start = (uint32_t)numbers[1];
+        tags->music_length = (uint32_t)numbers[3];
+    }
+}
+
 static void read_mp4_freeform(Reader *reader, TrackTags *tags, const Mp4Box *item)
 {
     Field field = FIELD_NONE;
@@ -1075,10 +1124,17 @@ static void read_mp4_freeform(Reader *reader, TrackTags *tags, const Mp4Box *ite
                 field = FIELD_GAIN_TRACK;
             } else if (text_key_equals(reader->buffer, take, "REPLAYGAIN_ALBUM_GAIN")) {
                 field = FIELD_GAIN_ALBUM;
+            } else if (text_key_equals(reader->buffer, take, "ITUNSMPB")) {
+                field = FIELD_ITUNES_PADDING;
             }
         } else if (same(child.type, "data", 4) && field != FIELD_NONE && length > 8) {
-            uint32_t take = min_u32(length - 8, 40);
-            if (read_at(reader, child.body + 8, reader->buffer, take)) {
+            uint32_t take = min_u32(length - 8, field == FIELD_ITUNES_PADDING ? 48 : 40);
+            if (!read_at(reader, child.body + 8, reader->buffer, take)) {
+                return;
+            }
+            if (field == FIELD_ITUNES_PADDING) {
+                store_itunes_padding(tags, reader->buffer, take);
+            } else {
                 store_field(tags, field, reader->buffer, take, TEXT_UTF8);
             }
             return;

@@ -32,7 +32,13 @@ enum {
     MIXED_FIRST_SHORT_BAND = 3,
     WIDEST_SHORT_BAND = 66,
     INVERSE_SQRT2_Q30 = 759250125,
-    ID3_HEADER_BYTES = 10
+    ID3_HEADER_BYTES = 10,
+    MAX_FRAME_BYTES = 1441,
+    /* Samples a decoder adds in front, on top of the encoder's own delay. */
+    DECODER_DELAY = 529,
+    /* 0 - DECODER_DELAY in 12 bits: ffmpeg wrote it when it copied a stream of unknown delay. Many
+       of those start with music right away, so nothing may be cut. */
+    UNKNOWN_DELAY = 0xDEF
 };
 
 typedef struct Header {
@@ -180,11 +186,14 @@ static bool find_frame(Mp3Stream *stream, Header *header)
             return false;
         }
         Header next;
-        if (has_next &&
+        /* A frame right behind another one needs no second proof: the last one is followed by tags. */
+        bool expected = stream->in_step && offset == stream->position;
+        if (has_next && !expected &&
             (!parse_header(bytes + frame, &next) || next.sample_rate != header->sample_rate)) {
             continue;
         }
         stream->position = offset;
+        stream->in_step = true;
         return true;
     }
     return false;
@@ -927,6 +936,44 @@ static bool is_info_frame(const Header *header, const uint8_t *frame)
     return memcmp(frame + offset, "Xing", 4) == 0 || memcmp(frame + offset, "Info", 4) == 0;
 }
 
+static uint32_t read_be32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+/* The LAME part of the info frame: how much silence the encoder put before and after the song. */
+static void read_padding(Mp3Stream *stream, const Header *header, const uint8_t *frame)
+{
+    uint32_t offset = HEADER_BYTES + side_info_bytes(header) + 4;
+    if (offset + 12 > header->frame_bytes) {
+        return;
+    }
+    uint32_t flags = read_be32(frame + offset);
+    offset += 4 + ((flags & 1) != 0 ? 4 : 0);
+    if ((flags & 2) != 0) {
+        uint32_t bytes = read_be32(frame + offset);
+        uint32_t room = stream->source->size - stream->position;
+        stream->audio_end = stream->position + (bytes != 0 && bytes < room ? bytes : room);
+        offset += 4;
+    }
+    offset += ((flags & 4) != 0 ? 100 : 0) + ((flags & 8) != 0 ? 4 : 0);
+    if (offset + 24 > header->frame_bytes) {
+        return;
+    }
+    const uint8_t *encoder = frame + offset;
+    if (memcmp(encoder, "LAME", 4) != 0 && memcmp(encoder, "Lavf", 4) != 0 &&
+        memcmp(encoder, "Lavc", 4) != 0) {
+        return;
+    }
+    int32_t delay = encoder[21] << 4 | encoder[22] >> 4;
+    int32_t padding = (encoder[22] & 0xF) << 8 | encoder[23];
+    if (delay == UNKNOWN_DELAY || (delay == 0 && padding == 0)) {
+        return;
+    }
+    stream->delay = DECODER_DELAY + delay;
+    stream->tail = padding == 0 ? 0 : padding - DECODER_DELAY;
+}
+
 bool mp3_open(Mp3Stream *stream, const ByteSource *source, Mp3Work *work)
 {
     memset(stream, 0, sizeof *stream);
@@ -955,9 +1002,12 @@ bool mp3_open(Mp3Stream *stream, const ByteSource *source, Mp3Work *work)
     stream->bits = 16;
     stream->locked = true;
     const uint8_t *frame = window(stream, stream->position, header.frame_bytes);
+    stream->audio_end = source->size;
     if (frame != NULL && is_info_frame(&header, frame)) {
+        read_padding(stream, &header, frame);
         stream->position += header.frame_bytes;
     }
+    stream->skip = stream->delay;
     stream->audio_offset = stream->position;
     return true;
 }
@@ -967,7 +1017,55 @@ void mp3_seek_bytes(Mp3Stream *stream, uint32_t offset)
     uint32_t end = stream->source->size;
     uint32_t wanted = offset < stream->audio_offset ? stream->audio_offset : offset;
     stream->position = wanted < end ? wanted : end;
+    stream->skip = wanted == stream->audio_offset ? stream->delay : 0;
+    stream->in_step = false;
     reset_decoder(stream);
+}
+
+/* How many of the samples just decoded belong to the padding at the end. Counts the frames still to
+   come instead of the ones played, so it also holds after a seek. */
+static int32_t padding_in_block(Mp3Stream *stream)
+{
+    if (stream->tail <= 0 || (stream->position < stream->audio_end &&
+                              stream->audio_end - stream->position > 8 * MAX_FRAME_BYTES)) {
+        return 0;
+    }
+    int32_t samples = stream->version == 0 ? 2 * MP3_LINES : MP3_LINES;
+    int32_t padding = stream->tail;
+    uint32_t offset = stream->position;
+    Header header;
+    while (padding > 0) {
+        const uint8_t *bytes = window(stream, offset, HEADER_BYTES);
+        if (bytes == NULL || !parse_header(bytes, &header) ||
+            header.sample_rate != stream->sample_rate || header.version != stream->version ||
+            header.frame_bytes > stream->source->size - offset) {
+            break;
+        }
+        padding -= samples;
+        offset += header.frame_bytes;
+    }
+    return padding > 0 ? padding : 0;
+}
+
+/* The last samples of a song with little padding are still inside the decoder's filters. */
+static int flush_tail(Mp3Stream *stream, int32_t *left, int32_t *right)
+{
+    static const Mp3Granule SILENT;
+    if (stream->tail >= 0) {
+        return MP3_END;
+    }
+    int count = -stream->tail;
+    stream->tail = 0;
+    int32_t *output[2] = {left, right};
+    for (int ch = 0; ch < stream->channels; ch++) {
+        stream->channel[ch].nonzero = 0;
+        hybrid(&stream->channel[ch], &SILENT);
+        synthesize(&stream->channel[ch], output[ch]);
+    }
+    if (stream->channels == 1) {
+        memcpy(right, left, MP3_LINES * sizeof left[0]);
+    }
+    return count;
 }
 
 int mp3_read_block(Mp3Stream *stream, int32_t *left, int32_t *right, int capacity)
@@ -978,7 +1076,7 @@ int mp3_read_block(Mp3Stream *stream, int32_t *left, int32_t *right, int capacit
     for (;;) {
         Header header;
         if (!find_frame(stream, &header)) {
-            return MP3_END;
+            return flush_tail(stream, left, right);
         }
         const uint8_t *frame = window(stream, stream->position, header.frame_bytes);
         if (frame == NULL) {
@@ -987,6 +1085,16 @@ int mp3_read_block(Mp3Stream *stream, int32_t *left, int32_t *right, int capacit
         stream->position += header.frame_bytes;
         int count = decode_frame(stream, &header, frame, left, right);
         if (count > 0) {
+            count -= min_int(padding_in_block(stream), count);
+        }
+        int skip = min_int(stream->skip, count);
+        stream->skip -= skip;
+        count -= skip;
+        if (count > 0) {
+            if (skip > 0) {
+                memmove(left, left + skip, (size_t)count * sizeof left[0]);
+                memmove(right, right + skip, (size_t)count * sizeof right[0]);
+            }
             return count;
         }
     }

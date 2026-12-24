@@ -165,18 +165,23 @@ int main(int argc, char **argv)
     bool seek = argc > 3 && strcmp(argv[1], "seek") == 0;
     bool limit = argc > 3 && strcmp(argv[1], "limit") == 0;
     bool capacity_mode = argc > 3 && strcmp(argv[1], "cap") == 0;
-    uint32_t argument = (seek || limit || capacity_mode) ? (uint32_t)strtoul(argv[2], NULL, 10) : 0;
+    bool tagged = argc > 3 && strcmp(argv[1], "music") == 0;
+    bool with_argument = seek || limit || capacity_mode || tagged;
+    uint32_t argument = with_argument ? (uint32_t)strtoul(argv[2], NULL, 10) : 0;
     int guard_limit = fuzz ? 5000 : 100000;
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    for (int index = (seek || limit || capacity_mode) ? 3 : fuzz ? 2 : 1; index < argc; index++) {
+    for (int index = with_argument ? 3 : fuzz ? 2 : 1; index < argc; index++) {
         Memory memory;
         if (!load(argv[index], &memory)) {
             return 2;
         }
         ByteSource source = {read_memory, &memory, memory.size};
         bool opened = aac_open(&stream, &source);
+        if (opened && tagged && strchr(argv[2], ',') != NULL) {
+            aac_set_music(&stream, argument, (uint32_t)strtoul(strchr(argv[2], ',') + 1, NULL, 10));
+        }
         if (!fuzz) {
             printf("open=%d rate=%u channels=%u bits=%u duration=%u struct=%zu\n", opened,
                    stream.sample_rate, stream.channels, stream.bits,

@@ -63,6 +63,11 @@ typedef struct AacStream {
     bool primed;
     bool preroll;
     uint32_t next_unit;
+    /* Sample positions in the decoded track: the music's first, one past its last, and the next
+       one to hand out. */
+    uint32_t start;
+    uint32_t end;
+    uint32_t from;
     uint32_t noise_state;
     uint64_t ms_used[AAC_MAX_WINDOWS];
     Mp4Track track;
@@ -73,6 +78,8 @@ typedef struct AacStream {
 } AacStream;
 
 bool aac_open(AacStream *stream, const ByteSource *source);
+/* Overrides where the music starts and how long it is, as iTunes stores it in a tag. */
+void aac_set_music(AacStream *stream, uint32_t start, uint32_t length);
 uint32_t aac_duration_ms(const AacStream *stream);
 void aac_seek_ms(AacStream *stream, uint32_t position_ms);
 int aac_read_block(AacStream *stream, int32_t *left, int32_t *right, int capacity);

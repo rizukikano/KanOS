@@ -400,6 +400,8 @@ class TagsTest(unittest.TestCase):
         data = m4a_file([freeform(b"replaygain_track_gain", b"-6.54 dB"),
                          freeform(b"REPLAYGAIN_ALBUM_GAIN", b"+3.2 dB"),
                          freeform(b"REPLAYGAIN_TRACK_PEAK", b"0.99"),
+                         freeform(b"iTunSMPB", b" 00000000 00000840 000002CC 0000000000B54C84 "
+                                  + b"00000000 " * 8),
                          ilst_item(b"\xa9nam", 1, b"Gain Song")], [mp4_track(entry)])
         path = Path(self.directory.name) / "rg_hand.m4a"
         path.write_bytes(data)
@@ -407,6 +409,7 @@ class TagsTest(unittest.TestCase):
         tags = self.tags("rg_hand")
         self.assertEqual((tags["title"], tags["gain_flags"], tags["gain_track"], tags["gain_album"]),
                          ("Gain Song", "3", "-654", "320"))
+        self.assertEqual((tags["music_start"], tags["music_length"]), ("2112", str(0xB54C84)))
 
     def test_replay_gain_absent_or_one_sided(self):
         tags = self.gain_file("rg_none", ("-c:a", "flac"), ".flac", ())
@@ -419,9 +422,16 @@ class TagsTest(unittest.TestCase):
         self.assertEqual(tags["gain_flags"], "0")
 
     def test_m4a_unsupported_streams_are_refused(self):
-        for name in ("ff_flac", "ff_video", "m4a_he", "m4a_surround"):
+        for name in ("ff_video", "m4a_he", "m4a_surround"):
             result = subprocess.run([str(TOOL), str(self.paths[name])], capture_output=True)
             self.assertEqual(result.returncode, 1, name)
+
+    def test_flac_inside_m4a_is_playable_and_keeps_its_tags(self):
+        tags = self.tags("ff_flac")
+        self.assertEqual((tags["format"], tags["title"], tags["album"]),
+                         ("m4a", "Smoke & Velvet ♪", "Blue Hour"))
+        self.assertEqual((tags["sample_rate"], tags["channels"]), ("44100", "2"))
+        self.assertGreater(int(tags["duration_ms"]), 500)
 
     def test_unknown_data_is_rejected(self):
         path = Path(self.directory.name) / "junk"

@@ -45,6 +45,9 @@ typedef struct TrackTags {
     int16_t gain_track_cb;
     int16_t gain_album_cb;
     uint8_t gain_flags;
+    /* From iTunSMPB: samples before the music, and the music's length. 0 when the tag is absent. */
+    uint32_t music_start;
+    uint32_t music_length;
     uint32_t picture_offset;
     uint32_t picture_size;
     bool picture_is_front;
