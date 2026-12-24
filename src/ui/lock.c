@@ -8,7 +8,7 @@ enum {
     BAR_W = SCREEN_W - 2 * BAR_X,
     BAR_Y = 307,
     PILL_W = 132,
-    PILL_H = 24,
+    PILL_H = 34,
     PILL_X = (SCREEN_W - PILL_W) / 2,
     PILL_Y = ART_Y + SCREEN_W - PILL_H - 10,
     UNLOCK_W = PILL_W - 28,
@@ -17,15 +17,14 @@ enum {
 
 static void draw_hint(const App *app, Canvas *canvas)
 {
-    gfx_round_rect(canvas, (Rect){PILL_X, PILL_Y, PILL_W, PILL_H}, PILL_H / 2, COLOR_SURFACE);
     int progress = app_unlock_progress(app);
     if (progress == 0) {
-        gfx_text_centered(canvas, &FONT_SMALL, SCREEN_W / 2,
-                          PILL_Y + (PILL_H - FONT_SMALL.line_height) / 2, "Scroll to unlock",
-                          COLOR_TEXT, 0);
         return;
     }
-    Rect bar = {(SCREEN_W - UNLOCK_W) / 2, PILL_Y + PILL_H / 2 - 2, UNLOCK_W, 4};
+    gfx_round_rect(canvas, (Rect){PILL_X, PILL_Y, PILL_W, PILL_H}, PILL_H / 2, COLOR_SURFACE);
+    gfx_text_centered(canvas, &FONT_SMALL, SCREEN_W / 2, PILL_Y + 5, "Scroll to unlock", COLOR_TEXT,
+                      0);
+    Rect bar = {(SCREEN_W - UNLOCK_W) / 2, PILL_Y + PILL_H - 10, UNLOCK_W, 4};
     gfx_round_rect(canvas, bar, 2, COLOR_TRACK);
     bar.w = UNLOCK_W * progress / 100;
     gfx_round_rect(canvas, bar, 2, COLOR_ACCENT);

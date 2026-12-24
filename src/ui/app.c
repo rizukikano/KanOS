@@ -1059,8 +1059,7 @@ int app_unlock_progress(const App *app)
 
 static void scroll_to_unlock(App *app, int steps)
 {
-    int moved = steps < 0 ? -steps : steps;
-    app->unlock_steps = (int8_t)clamp(app->unlock_steps + moved, 0, UNLOCK_STEPS);
+    app->unlock_steps = (int8_t)clamp(app->unlock_steps + steps, 0, UNLOCK_STEPS);
     app->unlock_started = app->now;
     if (app->unlock_steps >= UNLOCK_STEPS) {
         app->locked = false;
