@@ -23,6 +23,7 @@
 #include "timing.h"
 #include "updater.h"
 #include "usb_panel.h"
+#include "boot_page.h"
 
 enum {
     STRIP_ROWS = 32,
@@ -31,6 +32,7 @@ enum {
     POWER_OFF_HOLD_MS = 1500,
     POWER_DEBOUNCE_MS = 30,
     COVER_IDLE_MS = 120,
+    LOAD_PROBLEM_MS = 2000,
     SHUTDOWN_MESSAGE_MS = 2000
 };
 
@@ -124,7 +126,7 @@ static const char *open_save_file(void)
     }
     save_file_init(&save_file, (SaveDevice){read_save_sector, sdmmc_write, service_audio, 0},
                    sectors);
-    return "Save file: ready";
+    return NULL;
 }
 
 static void save_state(void)
@@ -270,6 +272,28 @@ static void render_frame(void)
     app_frame_done(&app);
 }
 
+static void draw_boot_rows(int top, int bottom, int step, const char *status)
+{
+    for (; top < bottom; top += STRIP_ROWS) {
+        Canvas canvas = gfx_canvas(strip, LCD_WIDTH, top, STRIP_ROWS);
+        boot_page_draw(&canvas, step, status);
+        lcd_blit(0, top, LCD_WIDTH, STRIP_ROWS, strip);
+    }
+}
+
+static void show_load_status(const char *status)
+{
+    draw_boot_rows(BOOT_STATUS_TOP, BOOT_STATUS_BOTTOM, BOOT_STEPS, status);
+}
+
+static void show_load_problem(const char *problem)
+{
+    if (problem != NULL) {
+        show_load_status(problem);
+        delay_ms(LOAD_PROBLEM_MS);
+    }
+}
+
 static void show_scan_progress(void *context, int tracks)
 {
     (void)context;
@@ -278,8 +302,7 @@ static void show_scan_progress(void *context, int tracks)
     }
     char text[40];
     text_format(text, sizeof text, "Found %u songs", (unsigned)tracks);
-    lcd_fill_rect(0, 150, LCD_WIDTH, 24, 0);
-    lcd_draw_text(70, 152, text, 0xFFFF, 0);
+    show_load_status(text);
 }
 
 static bool read_font(void *context, uint32_t offset, void *buffer, uint32_t length)
@@ -296,19 +319,7 @@ static const char *load_extra_font(void)
         return "Font file not found (extra.fnt)";
     }
     fat_detect_contiguous(&card_fat, &font_entry);
-    return font_file_open(read_font, 0, font_entry.size) ? "Font: loaded" : "Font file is invalid";
-}
-
-static void show_load_problem(const LibraryLoad *load)
-{
-    if (load->memory_ok && !load->truncated) {
-        return;
-    }
-    char text[48];
-    text_format(text, sizeof text, "Library full: first %u songs", (unsigned)load->tracks);
-    lcd_fill_rect(0, 150, LCD_WIDTH, 24, 0);
-    lcd_draw_text(20, 152, load->memory_ok ? text : "Memory test failed", 0xFFFF, 0);
-    delay_ms(2500);
+    return font_file_open(read_font, 0, font_entry.size) ? NULL : "Font file is invalid";
 }
 
 static FatEntry library_entry;
@@ -342,18 +353,22 @@ static bool open_library_file(LibraryDevice *device)
     return true;
 }
 
-static const char *library_file_status(LibrarySaved saved, bool found)
+static const char LOADING_TEXT[] = "Loading music...";
+
+static void show_boot_name(void)
 {
-    static const char *const TEXT[] = {"Library: scanned", "Library: loaded from the card",
-                                       "Library: scanned and saved", "Library could not be saved"};
-    return found ? TEXT[saved] : "Library file not found (kanofw.lib)";
+    enum { STEP_MS = 35 };
+    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
+    lcd_backlight(true);
+    for (int step = 1; step <= BOOT_STEPS; step++) {
+        draw_boot_rows(BOOT_NAME_TOP, BOOT_NAME_BOTTOM, step, "");
+        delay_ms(STEP_MS);
+    }
 }
 
-static void load_library(void)
+/* Without the intro it draws only the status rows, so the caller's page stays on screen. */
+static void load_library(bool intro)
 {
-    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-    lcd_draw_text(66, 120, "Loading music...", 0xFFFF, 0);
-    lcd_backlight(true);
     bool core1_room = false;
     if (extra_ram_enable()) {
         uintptr_t base = EXTRA_RAM_BASE + CORE1_AREA_BYTES;
@@ -372,25 +387,31 @@ static void load_library(void)
     }
     SdStatus status = sdmmc_start();
     card_sectors = status.present && status.failure == SD_OK ? status.card.sectors : 0;
-    if (status.present && status.failure == SD_OK &&
-        fat_mount(&card_fat, (BlockDevice){sdmmc_read, 0})) {
-        const char *font_status = load_extra_font();
+    bool mounted = card_sectors != 0 && fat_mount(&card_fat, (BlockDevice){sdmmc_read, 0});
+    if (intro) {
+        show_boot_name();
+        show_load_status(LOADING_TEXT);
+    }
+    if (mounted) {
+        show_load_problem(load_extra_font());
         core1_load(&card_fat, core1_room);
         LibraryDevice library_file;
         bool library_found = open_library_file(&library_file);
         LibraryLoad load = library_view_load(&card_fat, library_found ? &library_file : NULL,
                                              show_scan_progress, 0);
-        show_load_problem(&load);
-        lcd_fill_rect(0, 176, LCD_WIDTH, 24, 0);
-        lcd_draw_text(10, 178, font_status, 0xFFFF, 0);
-        lcd_draw_text(10, 200, open_save_file(), 0xFFFF, 0);
-        char names[40];
-        uint32_t spare_bytes;
-        library_view_spare(&spare_bytes);
-        text_format(names, sizeof names, "Name memory free: %u KB", (unsigned)(spare_bytes / 1024));
-        lcd_draw_text(10, 222, names, 0xFFFF, 0);
-        lcd_draw_text(10, 244, library_file_status(load.saved, library_found), 0xFFFF, 0);
-        delay_ms(1000);
+        if (!load.memory_ok) {
+            show_load_problem("Memory test failed");
+        } else if (load.truncated) {
+            char text[48];
+            text_format(text, sizeof text, "Library full: first %u songs", (unsigned)load.tracks);
+            show_load_problem(text);
+        }
+        if (load.saved == LIBRARY_NO_FILE) {
+            show_load_problem("Library file not found (kanofw.lib)");
+        } else if (load.saved == LIBRARY_STORE_FAILED) {
+            show_load_problem("Library could not be saved");
+        }
+        show_load_problem(open_save_file());
     }
 }
 
@@ -419,9 +440,9 @@ static void show_usb_stage(UsbStage stage)
     draw_usb_rows(0, LCD_HEIGHT);
 }
 
-static void start_app(void)
+static void start_app(bool intro)
 {
-    load_library();
+    load_library(intro);
     app_init(&app, millis());
     if (save_file_load(&save_file, &saved_image)) {
         app_import(&app, &saved_image);
@@ -469,7 +490,7 @@ static void run_usb_transfer(void)
         usb_stop();
     }
     show_usb_stage(USB_STAGE_UPDATING);
-    start_app();
+    start_app(false);
     while (keys_poll().ok) {
     }
     ok_button = (ButtonGesture){0};
@@ -686,33 +707,20 @@ static void watch_power(uint32_t now)
     }
 }
 
-static void show_boot_name(void)
-{
-    enum { STEPS = 16, STEP_MS = 30, HOLD_MS = 250 };
-    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
-    lcd_backlight(true);
-    for (uint32_t step = 1; step <= STEPS; step++) {
-        uint32_t level = step * 31u / STEPS;
-        lcd_draw_text(100, 150, "KanOS", (uint16_t)(level << 11 | level << 6 | level), 0);
-        delay_ms(STEP_MS);
-    }
-    delay_ms(HOLD_MS);
-}
-
 static void rescan_card(void)
 {
     save_state();
     playback_shutdown();
     library_view_force_rescan();
-    start_app();
+    draw_boot_rows(0, LCD_HEIGHT, BOOT_STEPS, LOADING_TEXT);
+    start_app(false);
 }
 
 int main(void)
 {
     board_init();
     keys_init();
-    show_boot_name();
-    start_app();
+    start_app(true);
     render_frame();
     lcd_backlight(true);
     last_input_ms = millis();

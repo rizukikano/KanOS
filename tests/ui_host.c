@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "boot_page.h"
 #include "font_file.h"
 #include "usb_panel.h"
 
@@ -20,6 +21,8 @@ static uint16_t whole[WIDTH * HEIGHT];
 static uint32_t now = 1000;
 static UsbPanel panel;
 static bool panel_shown;
+static int boot_step = -1;
+static const char *boot_status;
 
 static void advance(uint32_t milliseconds)
 {
@@ -33,7 +36,9 @@ static void render(uint16_t *pixels, int strip_height)
 {
     for (int top = 0; top < HEIGHT; top += strip_height) {
         Canvas canvas = gfx_canvas(pixels + top * WIDTH, WIDTH, top, strip_height);
-        if (panel_shown) {
+        if (boot_step >= 0) {
+            boot_page_draw(&canvas, boot_step, boot_status);
+        } else if (panel_shown) {
             usb_panel_draw(&panel, &canvas);
         } else {
             app_draw(&app, &canvas);
@@ -105,6 +110,15 @@ static int run(const char *directory, const char *token)
     }
     if (strncmp(token, "row:", 4) == 0) {
         return expect("row", app.views[app.depth - 1].focus, token + 4);
+    }
+    if (strncmp(token, "boot:", 5) == 0) {
+        const char *comma = strchr(token, ',');
+        if (comma == NULL) {
+            return 64;
+        }
+        boot_step = atoi(token + 5);
+        boot_status = comma + 1;
+        return 0;
     }
     if (strncmp(token, "panel:", 6) == 0) {
         int dac, stage;

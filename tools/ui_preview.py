@@ -4,7 +4,7 @@
 
 Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), hold, vol:N, volhold:N
 (volume key held), lock, usb:1 / usb:0 (cable in / out), panel:DAC,STAGE,RATE,BITS,VOLUME (the page of
-a running USB mode, STAGE from UsbStage), t:MS (wait), shot:NAME. volume:N, row:N,
+a running USB mode, STAGE from UsbStage), boot:STEP,STATUS (the start-up page), t:MS (wait), shot:NAME. volume:N, row:N,
 position:S, depth:N and request:N fail unless the volume, the highlighted row, the playing position in
 whole seconds, the number of open pages or the AppUsb request is that value.
 Writes build/preview/<name>.png and build/preview/sheet.png. Fails if strip rendering and
@@ -91,6 +91,9 @@ SCENARIOS += [
      "w:1", "ok", "request:4"],
     ["w:1", "ok", "w:2", "ok", "back", "back", "back", "w:3", "ok", "ok", "ok", "hold", "back", "w:3", "ok", "depth:6",
      "usb:1", "depth:6", "usb:0", "depth:5"],
+    ["boot:0,", "shot:100_boot_blank", "boot:4,", "shot:101_boot_early", "boot:9,", "shot:102_boot_middle",
+     "boot:16,Loading music...", "shot:103_boot_loading", "boot:16,Found 1024 songs", "shot:104_boot_found",
+     "boot:16,Library file not found (kanofw.lib)", "shot:105_boot_problem"],
 ]
 
 
