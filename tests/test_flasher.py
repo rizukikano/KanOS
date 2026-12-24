@@ -162,7 +162,7 @@ class CardFilesTest(unittest.TestCase):
         self.assertEqual((self.card / "kanofw.c1").read_bytes(), b"new kanofw.c1")
         self.assertEqual((self.card / "extra.fnt").read_bytes(), b"new extra.fnt")
         self.assertEqual(actions, {"kanofw.sav": False, "kanofw.lib": False,
-                                   "kanofw.c1": True, "extra.fnt": True})
+                                   "kanofw.c1": True, "extra.fnt": True, "kanofw.ani": False})
 
     def test_unchanged_files_are_not_rewritten(self):
         flasher.copy_card_files(self.source, self.card)

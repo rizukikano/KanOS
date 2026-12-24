@@ -40,8 +40,8 @@ OPCODE_CHIP_INFO = 0x1B
 OPCODE_RESET = 0xFF
 DIRECTION_IN = 0x80
 TIMEOUT_MS = 8000
-CARD_FILES = ("kanofw.sav", "kanofw.lib", "kanofw.c1", "extra.fnt")
-KEPT_FILES = {"kanofw.sav", "kanofw.lib"}
+CARD_FILES = ("kanofw.sav", "kanofw.lib", "kanofw.c1", "extra.fnt", "kanofw.ani")
+KEPT_FILES = {"kanofw.sav", "kanofw.lib", "kanofw.ani"}
 DRIVER_URL = "https://github.com/danielNZ27/Fosi-Dap-Neo-firmware-restore-tool/tree/main/drivers"
 WAITING = "Waiting for the player in recovery mode"
 NO_DRIVER = ("The player is plugged in, but Windows has no driver for it. Install Rockchip "
@@ -310,8 +310,9 @@ def card_files_folder():
 
 
 def copy_card_files(source, card):
-    """Copy the card files from source to the card. kanofw.sav and kanofw.lib are copied only when
-    missing: they hold the settings and the saved library. kanofw.c1 and extra.fnt are replaced
+    """Copy the card files from source to the card. kanofw.sav, kanofw.lib and kanofw.ani are copied
+    only when missing: they hold the settings, the saved library and the start-up animation, which
+    may be the user's own. kanofw.c1 and extra.fnt are replaced
     when they differ, inside the card's kanofw folder if that is where it keeps them.
     Returns (path on the card, copied) per file."""
     source, card = Path(source), Path(card)
