@@ -28,7 +28,6 @@ Album art comes from the picture embedded in an album's first track. If that is 
 - Not supported: Ogg/Opus, HE-AAC, FLAC inside MP4, more than two channels, interlaced or 16-bit PNG covers, CMYK JPEG covers.
 - The player never creates files: `kanofw.sav` and `kanofw.lib` must be on the card (the installer copies them, see [Install](../README.md#install)).
 
-- USB file transfer has disconnected briefly, and one copied song was damaged. The cause is not confirmed.
 
 Recovery mode kept working after every image that failed to boot during development.
 
