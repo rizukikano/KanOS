@@ -18,7 +18,7 @@ enum {
     SETTING_ROW = 56,
     INFO_ROW = 30,
     EQ_BAND_ROW = 52,
-    USB_ROW = 50,
+    HINT_ROW = 46,
     WIRELESS_ROW = 40
 };
 
@@ -26,6 +26,17 @@ static void bottom_padding(Ui *ui, int y)
 {
     Rect screen;
     ui_deco(ui, (Rect){0, y, SCREEN_W, MARGIN}, -1, &screen);
+}
+
+static int page_title(Ui *ui)
+{
+    Rect screen;
+    if (ui_deco(ui, (Rect){MARGIN, 6, SCREEN_W - 2 * MARGIN, FONT_DISPLAY.line_height}, -1,
+                &screen)) {
+        gfx_text(ui->canvas, &FONT_DISPLAY, screen.x, screen.y, app_view_title(ui->app, ui->view),
+                 COLOR_TEXT, screen.w);
+    }
+    return 6 + FONT_DISPLAY.line_height + 10;
 }
 
 static bool build_no_music(Ui *ui)
@@ -316,19 +327,19 @@ static void brightness_row(Ui *ui, int y)
     }
 }
 
-static void usb_row(Ui *ui, int y, int setting, const char *title, const char *hint)
+static void hint_row(Ui *ui, int y, int setting, const char *title, const char *hint)
 {
     Rect screen;
     bool focused;
-    Rect rect = {MARGIN, y, SCREEN_W - 2 * MARGIN, USB_ROW};
+    Rect rect = {MARGIN, y, SCREEN_W - 2 * MARGIN, HINT_ROW};
     if (!ui_item(ui, rect, -1, ITEM_SETTING, setting, &screen, &focused)) {
         return;
     }
     if (focused) {
         gfx_round_rect(ui->canvas, screen, 10, COLOR_ROW_FOCUS);
     }
-    gfx_text(ui->canvas, &FONT_TITLE, screen.x + 10, screen.y + 8, title, COLOR_TEXT, 0);
-    gfx_text(ui->canvas, &FONT_SMALL, screen.x + 10, screen.y + 30, hint, COLOR_TEXT_2,
+    gfx_text(ui->canvas, &FONT_TITLE, screen.x + 10, screen.y + 5, title, COLOR_TEXT, 0);
+    gfx_text(ui->canvas, &FONT_SMALL, screen.x + 10, screen.y + 26, hint, COLOR_TEXT_2,
              screen.w - 20);
 }
 
@@ -428,13 +439,7 @@ static void eq_band_row(Ui *ui, int y, int band)
 
 static void build_eq(Ui *ui)
 {
-    int y = 6;
-    Rect screen;
-    if (ui_deco(ui, (Rect){MARGIN, y, SCREEN_W - 2 * MARGIN, FONT_DISPLAY.line_height}, -1,
-                &screen)) {
-        gfx_text(ui->canvas, &FONT_DISPLAY, screen.x, screen.y, "Equalizer", COLOR_TEXT, screen.w);
-    }
-    y += FONT_DISPLAY.line_height + 10;
+    int y = page_title(ui);
     bool on = ui->app->eq.on;
     wireless_row(ui, y, SETTING_EQ_POWER, "Parametric EQ", on ? "On" : "Off",
                  on ? COLOR_ACCENT : COLOR_TEXT_2);
@@ -480,13 +485,7 @@ static void build_usb(Ui *ui)
 
 static void build_bluetooth(Ui *ui)
 {
-    int y = 6;
-    Rect screen;
-    if (ui_deco(ui, (Rect){MARGIN, y, SCREEN_W - 2 * MARGIN, FONT_DISPLAY.line_height}, -1,
-                &screen)) {
-        gfx_text(ui->canvas, &FONT_DISPLAY, screen.x, screen.y, "Bluetooth", COLOR_TEXT, screen.w);
-    }
-    y += FONT_DISPLAY.line_height + 10;
+    int y = page_title(ui);
     char name[WIRELESS_NAME_BYTES];
     WirelessState state = wireless_state();
     bool on = state != WIRELESS_OFF && state != WIRELESS_NO_REPLY;
@@ -544,11 +543,9 @@ static void power_row(Ui *ui, int y, int setting, const char *label, uint32_t du
     wireless_row(ui, y, setting, label, text, duration_ms != 0 ? COLOR_TEXT : COLOR_TEXT_2);
 }
 
-static int power_rows(Ui *ui, int y)
+static void build_power(Ui *ui, int y)
 {
     const App *app = ui->app;
-    ui_section(ui, y, "Power");
-    y += SECTION_GAP;
     power_row(ui, y, SETTING_SCREEN_TIMEOUT, "Screen off after",
               power_choice_ms(POWER_SCREEN_TIMEOUT, app->screen_timeout), "Never");
     y += WIRELESS_ROW;
@@ -560,7 +557,25 @@ static int power_rows(Ui *ui, int y)
     y += WIRELESS_ROW;
     wireless_row(ui, y, SETTING_UNPLUG_PAUSE, "Pause on unplug", app->pause_on_unplug ? "On" : "Off",
                  app->pause_on_unplug ? COLOR_TEXT : COLOR_TEXT_2);
-    return y + WIRELESS_ROW + 8;
+    y += WIRELESS_ROW + 8;
+    ui_section(ui, y, "Battery");
+    y += SECTION_GAP;
+    BatteryState battery = device_battery();
+    char text[32];
+    if (battery.known) {
+        text_format(text, sizeof text, "%u%%", (unsigned)battery.percent);
+    } else {
+        text_format(text, sizeof text, "Measuring");
+    }
+    info_row(ui, y, "Level", text);
+    y += INFO_ROW;
+    text_format(text, sizeof text, "%u.%02u V", (unsigned)(battery.millivolts / 1000),
+                (unsigned)(battery.millivolts % 1000 / 10));
+    info_row(ui, y, "Voltage", text);
+    y += INFO_ROW;
+    info_row(ui, y, "Power",
+             battery.charging ? "Charging" : battery.usb_power ? "USB, not charging" : "Battery");
+    bottom_padding(ui, y + INFO_ROW);
 }
 
 static void time_text(char *text, size_t capacity, uint32_t milliseconds, bool tenths)
@@ -580,14 +595,7 @@ static void time_text(char *text, size_t capacity, uint32_t milliseconds, bool t
 static void build_diagnostics(Ui *ui)
 {
     const App *app = ui->app;
-    int y = 6;
-    Rect screen;
-    if (ui_deco(ui, (Rect){MARGIN, y, SCREEN_W - 2 * MARGIN, FONT_DISPLAY.line_height}, -1,
-                &screen)) {
-        gfx_text(ui->canvas, &FONT_DISPLAY, screen.x, screen.y, "Diagnostics", COLOR_TEXT,
-                 screen.w);
-    }
-    y += FONT_DISPLAY.line_height + 8;
+    int y = page_title(ui);
     ui_section(ui, y, "Stopwatch");
     y += SECTION_GAP;
     char text[40];
@@ -641,67 +649,59 @@ static void build_diagnostics(Ui *ui)
     bottom_padding(ui, y + INFO_ROW + 8);
 }
 
-static void build_settings(Ui *ui)
+static void build_sound(Ui *ui, int y)
 {
-    int y = 8;
-    brightness_row(ui, y);
-    y += SETTING_ROW + 6;
-    wireless_row(ui, y, SETTING_EQ_OPEN, "Equalizer", ui->app->eq.on ? "On" : "Off",
-                 ui->app->eq.on ? COLOR_ACCENT : COLOR_TEXT_2);
-    y += WIRELESS_ROW + 6;
+    static const char *const REPLAY_NAMES[REPLAY_MODES] = {"Off", "Track", "Album"};
+    const App *app = ui->app;
+    wireless_row(ui, y, SETTING_EQ_OPEN, "Equalizer", app->eq.on ? "On" : "Off",
+                 app->eq.on ? COLOR_ACCENT : COLOR_TEXT_2);
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_REPLAY_GAIN, "Volume levelling", REPLAY_NAMES[app->replay_mode],
+                 app->replay_mode != 0 ? COLOR_TEXT : COLOR_TEXT_2);
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_GAIN, "Headphone gain", app->high_gain ? "High" : "Low",
+                 app->high_gain ? COLOR_TEXT : COLOR_TEXT_2);
+}
+
+static void build_connections(Ui *ui, int y)
+{
     bluetooth_settings_row(ui, y);
-    y += WIRELESS_ROW + 6;
-    usb_row(ui, y, SETTING_USB, "USB file transfer", "Plug into a computer, then tap");
-    y += USB_ROW + 4;
-    usb_row(ui, y, SETTING_USB_DAC, "USB DAC", "Play the computer's sound here");
-    y += USB_ROW + 4;
-    wireless_row(ui, y, SETTING_ACCENT, "Accent colour", ui_accent_name(ui->app->accent),
-                 COLOR_ACCENT);
-    y += WIRELESS_ROW + 6;
+    y += WIRELESS_ROW + 4;
+    hint_row(ui, y, SETTING_USB, "USB file transfer", "Plug into a computer, then tap");
+    y += HINT_ROW + 4;
+    hint_row(ui, y, SETTING_USB_DAC, "USB DAC", "Play the computer's sound here");
+}
+
+static void build_display(Ui *ui, int y)
+{
     static const char *const START_NAMES[START_SCREENS] = {"Home", "All songs", "Playlist",
                                                            "Now Playing"};
-    static const char *const REPLAY_NAMES[REPLAY_MODES] = {"Off", "Track", "Album"};
-    wireless_row(ui, y, SETTING_REPLAY_GAIN, "Volume levelling", REPLAY_NAMES[ui->app->replay_mode],
-                 ui->app->replay_mode != 0 ? COLOR_TEXT : COLOR_TEXT_2);
-    y += WIRELESS_ROW + 6;
-    wireless_row(ui, y, SETTING_GAIN, "Headphone gain", ui->app->high_gain ? "High" : "Low",
-                 ui->app->high_gain ? COLOR_TEXT : COLOR_TEXT_2);
-    y += WIRELESS_ROW + 6;
     static const char *const WHEEL_NAMES[WHEEL_SPEEDS] = {"Normal", "Slow", "Fast"};
-    wireless_row(ui, y, SETTING_WHEEL_SPEED, "Wheel speed", WHEEL_NAMES[ui->app->wheel_speed],
-                 COLOR_TEXT);
-    y += WIRELESS_ROW + 6;
+    const App *app = ui->app;
+    brightness_row(ui, y);
+    y += SETTING_ROW + 4;
+    wireless_row(ui, y, SETTING_ACCENT, "Accent colour", ui_accent_name(app->accent), COLOR_ACCENT);
+    y += WIRELESS_ROW + 4;
     wireless_row(ui, y, SETTING_BATTERY_STYLE, "Battery display",
-                 chrome_battery_style_name(ui->app->battery_style), COLOR_TEXT);
-    y += WIRELESS_ROW + 6;
-    wireless_row(ui, y, SETTING_START_SCREEN, "Open on", START_NAMES[ui->app->start_screen],
+                 chrome_battery_style_name(app->battery_style), COLOR_TEXT);
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_START_SCREEN, "Open on", START_NAMES[app->start_screen],
                  COLOR_TEXT);
-    y += WIRELESS_ROW + 6;
-    wireless_row(ui, y, SETTING_DIAGNOSTICS_OPEN, "Diagnostics and stopwatch", "", COLOR_TEXT_2);
-    y += WIRELESS_ROW + 6;
-    wireless_row(ui, y, SETTING_RESCAN, "Rescan SD card", "", COLOR_TEXT_2);
-    y += WIRELESS_ROW + 6;
-    wireless_row(ui, y, SETTING_UPDATE, "Update from SD card", "", COLOR_TEXT_2);
-    y += WIRELESS_ROW + 8;
-    y = power_rows(ui, y);
-    ui_section(ui, y, "Battery");
-    y += SECTION_GAP;
-    BatteryState battery = device_battery();
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_WHEEL_SPEED, "Wheel speed", WHEEL_NAMES[app->wheel_speed],
+                 COLOR_TEXT);
+    bottom_padding(ui, y + WIRELESS_ROW);
+}
+
+static void build_system(Ui *ui, int y)
+{
     char text[32];
-    if (battery.known) {
-        text_format(text, sizeof text, "%u%%", (unsigned)battery.percent);
-    } else {
-        text_format(text, sizeof text, "Measuring");
-    }
-    info_row(ui, y, "Level", text);
-    y += INFO_ROW;
-    text_format(text, sizeof text, "%u.%02u V", (unsigned)(battery.millivolts / 1000),
-                (unsigned)(battery.millivolts % 1000 / 10));
-    info_row(ui, y, "Voltage", text);
-    y += INFO_ROW;
-    info_row(ui, y, "Power",
-             battery.charging ? "Charging" : battery.usb_power ? "USB, not charging" : "Battery");
-    y += INFO_ROW + 8;
+    wireless_row(ui, y, SETTING_RESCAN, "Rescan SD card", "", COLOR_TEXT_2);
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_UPDATE, "Update from SD card", "", COLOR_TEXT_2);
+    y += WIRELESS_ROW + 4;
+    wireless_row(ui, y, SETTING_DIAGNOSTICS_OPEN, "Diagnostics and stopwatch", "", COLOR_TEXT_2);
+    y += WIRELESS_ROW + 8;
     ui_section(ui, y, "Library");
     y += SECTION_GAP;
     text_format(text, sizeof text, "%u", (unsigned)library_track_count());
@@ -721,6 +721,39 @@ static void build_settings(Ui *ui)
     text_format(text, sizeof text, "KanOS V%u", (unsigned)FIRMWARE_VERSION);
     info_row(ui, y, "Firmware", text);
     bottom_padding(ui, y + INFO_ROW);
+}
+
+static void build_settings(Ui *ui)
+{
+    static const char *const HINTS[SETTINGS_PAGES] = {
+        "", "Equalizer, volume levelling, gain", "Bluetooth, USB",
+        "Brightness, colour, wheel speed", "Screen off, sleep timer, battery",
+        "Rescan, update, diagnostics"};
+    if (ui->view->arg == SETTINGS_ROOT) {
+        for (int page = SETTINGS_SOUND; page < SETTINGS_PAGES; page++) {
+            hint_row(ui, (page - 1) * HINT_ROW, SETTING_PAGE + page, app_settings_name(page),
+                     HINTS[page]);
+        }
+        return;
+    }
+    int y = page_title(ui);
+    switch (ui->view->arg) {
+    case SETTINGS_SOUND:
+        build_sound(ui, y);
+        break;
+    case SETTINGS_CONNECTIONS:
+        build_connections(ui, y);
+        break;
+    case SETTINGS_DISPLAY:
+        build_display(ui, y);
+        break;
+    case SETTINGS_POWER:
+        build_power(ui, y);
+        break;
+    default:
+        build_system(ui, y);
+        break;
+    }
 }
 
 void screen_build(Ui *ui)

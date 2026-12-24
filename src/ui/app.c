@@ -46,7 +46,8 @@ bool app_is_liked(const App *app, int track)
 
 bool app_root_view(const View *view)
 {
-    return view->kind <= VIEW_PLAYLISTS || view->kind == VIEW_SETTINGS;
+    return view->kind <= VIEW_PLAYLISTS ||
+           (view->kind == VIEW_SETTINGS && view->arg == SETTINGS_ROOT);
 }
 
 Rect app_viewport(const App *app)
@@ -154,7 +155,7 @@ const char *app_view_title(const App *app, const View *view)
     case VIEW_ARTIST:
         return library_artist(view->arg);
     case VIEW_SETTINGS:
-        return "Settings";
+        return app_settings_name(view->arg);
     case VIEW_BLUETOOTH:
         return "Bluetooth";
     case VIEW_EQ:
@@ -183,6 +184,13 @@ const char *app_view_title(const App *app, const View *view)
     default:
         return "Now playing";
     }
+}
+
+const char *app_settings_name(int page)
+{
+    static const char *const NAMES[SETTINGS_PAGES] = {
+        "Settings", "Sound", "Connections", "Display and controls", "Power", "System"};
+    return NAMES[page];
 }
 
 const char *app_category_name(int category)
@@ -799,6 +807,8 @@ static void activate(App *app, const Item *item)
             app->eq = eq_defaults();
             app->eq.on = on;
             eq_changed(app);
+        } else if (item->value >= SETTING_PAGE) {
+            push_view(app, VIEW_SETTINGS, item->value - SETTING_PAGE);
         } else {
             app->adjusting = !app->adjusting;
         }

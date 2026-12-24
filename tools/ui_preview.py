@@ -47,8 +47,8 @@ SCENARIOS = [
     ["ok", "hold", "w:2", "shot:52_picker_artists", "back", "shot:53_picker_cancelled"],
     ["w:3", "ok", "shot:25_cjk_album", "w:3", "ok", "hold", "shot:26_cjk_player"],
     ["ok", "shot:27_cjk_artists"],
-    ["back", "w:3", "ok", "shot:28_settings", "ok", "w:-4", "shot:29_settings_adjust"],
-    ["back", "w:3", "ok", "w:1", "ok", "ok", "w:2", "ok", "ok", "w:5", "shot:30_equalizer", "ok", "w:-3",
+    ["back", "w:3", "ok", "shot:28_settings", "w:2", "ok", "ok", "w:-4", "shot:29_settings_adjust"],
+    ["back", "w:3", "ok", "ok", "ok", "ok", "w:2", "ok", "ok", "w:5", "shot:30_equalizer", "ok", "w:-3",
      "shot:31_equalizer_q"],
     ["lock", "shot:32_lock_idle", "w:1", "w:-1", "w:1", "shot:33_lock_progress", "t:3000", "shot:36_lock_reset", "w:6", "w:-6", "w:5", "shot:37_lock_almost", "w:1", "shot:34_unlocked"],
     ["w:1", "ok", "w:2", "ok", "lock", "t:21000", "shot:46_lock_playing", "ok", "vol:2", "shot:49_lock_paused",
@@ -57,15 +57,15 @@ SCENARIOS = [
      "t:500", "w:2", "row:2", "shot:79_unlock_wheel_active"],
     ["w:3", "ok", "w:2", "ok", "lock", "shot:35_lock_cjk"],
     ["w:2", "ok", "w:2", "ok", "lock", "t:21000", "shot:75_lock_cover"],
-    ["back", "w:3", "ok", "w:12", "ok", "shot:55_diagnostics", "ok", "t:2500", "shot:56_stopwatch_running", "ok", "w:1", "ok", "shot:57_stopwatch_reset"],
-    ["back", "w:3", "ok", "w:10", "ok", "shot:69_wheel_speed", "w:3", "shot:66_rescan_row"],
-    ["back", "w:3", "ok", "w:9", "shot:70_battery_row", "ok", "shot:71_battery_icon", "ok", "shot:72_battery_percent", "ok", "shot:73_battery_hidden", "ok", "shot:74_battery_default"],
-    ["back", "w:3", "ok", "w:8", "ok", "w:1", "ok", "shot:67_button_rows"],
-    ["back", "w:3", "ok", "w:1", "ok", "w:2", "ok", "w:-6", "shot:68_eq_preamp"],
-    ["back", "w:3", "ok", "w:1", "ok", "w:1", "ok", "shot:52_eq_preset", "w:6", "ok", "shot:53_eq_slot_saved", "w:3", "shot:54_eq_bottom"],
-    ["back", "w:3", "ok", "w:2", "ok", "shot:50_bluetooth", "w:3", "shot:51_bluetooth_devices"],
-    ["back", "w:3", "ok", "w:5", "ok", "ok", "ok", "ok", "shot:47_accent_blue", "back", "back", "shot:48_home_blue"],
-    ["back", "w:3", "ok", "w:7", "ok", "ok", "t:1000", "shot:38_settings_power", "w:2", "ok", "shot:39_settings_unplug", "w:3", "t:600", "shot:40_settings_battery", "w:9", "t:600", "shot:41_settings_about", "w:-1", "t:600", "shot:42_settings_back"],
+    ["back", "w:3", "ok", "w:4", "ok", "w:2", "ok", "depth:3", "shot:55_diagnostics", "ok", "t:2500", "shot:56_stopwatch_running", "ok", "w:1", "ok", "shot:57_stopwatch_reset"],
+    ["back", "w:3", "ok", "w:2", "ok", "w:4", "ok", "shot:69_wheel_speed", "back", "row:2", "w:2", "ok", "shot:66_rescan_row"],
+    ["back", "w:3", "ok", "w:2", "ok", "w:2", "shot:70_battery_row", "ok", "shot:71_battery_icon", "ok", "shot:72_battery_percent", "ok", "shot:73_battery_hidden", "ok", "shot:74_battery_default"],
+    ["back", "w:3", "ok", "ok", "w:1", "ok", "w:1", "ok", "shot:67_button_rows"],
+    ["back", "w:3", "ok", "ok", "ok", "w:2", "ok", "w:-6", "shot:68_eq_preamp"],
+    ["back", "w:3", "ok", "ok", "ok", "w:1", "ok", "shot:52_eq_preset", "w:6", "ok", "shot:53_eq_slot_saved", "w:3", "shot:54_eq_bottom"],
+    ["back", "w:3", "ok", "w:1", "ok", "shot:99_connections", "ok", "shot:50_bluetooth", "w:3", "shot:51_bluetooth_devices"],
+    ["back", "w:3", "ok", "w:2", "ok", "w:1", "ok", "ok", "ok", "ok", "shot:47_accent_blue", "back", "back", "shot:48_home_blue"],
+    ["back", "w:3", "ok", "w:3", "ok", "w:1", "ok", "ok", "t:1000", "shot:38_settings_power", "w:2", "ok", "shot:39_settings_unplug", "w:9", "t:600", "shot:40_settings_battery", "back", "row:3", "w:1", "ok", "w:12", "t:600", "shot:41_settings_about", "w:-1", "t:600", "shot:42_settings_back"],
 ]
 
 
@@ -85,6 +85,12 @@ SCENARIOS += [
     ["panel:1,0,0,0,12", "shot:92_dac_starting", "panel:1,1,0,0,0", "shot:93_dac_waiting_muted",
      "panel:1,2,44100,16,12", "shot:94_dac_playing", "panel:1,2,48000,24,30", "shot:95_dac_playing_loud",
      "panel:1,3,0,0,12", "shot:96_dac_failed"],
+    ["back", "w:3", "ok", "w:2", "ok", "w:1", "ok", "ok", "ok", "ok", "panel:1,2,48000,24,12", "shot:97_dac_blue"],
+    ["back", "w:3", "ok", "depth:1", "w:1", "ok", "depth:2", "w:1", "ok", "request:1", "w:1", "ok", "request:2",
+     "usb:1", "depth:3", "usb:0", "depth:2", "row:2", "back", "depth:1", "row:1", "w:3", "ok", "ok", "request:3",
+     "w:1", "ok", "request:4"],
+    ["w:1", "ok", "w:2", "ok", "back", "back", "back", "w:3", "ok", "ok", "ok", "hold", "back", "w:3", "ok", "depth:6",
+     "usb:1", "depth:6", "usb:0", "depth:5"],
 ]
 
 

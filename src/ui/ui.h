@@ -86,9 +86,21 @@ typedef enum Setting {
     SETTING_GAIN,
     SETTING_WHEEL_SPEED,
     SETTING_BATTERY_STYLE,
+    SETTING_PAGE = 90, /* plus a SettingsPage */
     SETTING_BT_DEVICE = 100,
     SETTING_EQ_BAND = 200
 } Setting;
+
+/* The arg of a VIEW_SETTINGS page. */
+typedef enum SettingsPage {
+    SETTINGS_ROOT,
+    SETTINGS_SOUND,
+    SETTINGS_CONNECTIONS,
+    SETTINGS_DISPLAY,
+    SETTINGS_POWER,
+    SETTINGS_SYSTEM,
+    SETTINGS_PAGES
+} SettingsPage;
 
 typedef enum Control {
     CONTROL_LIKE,
@@ -138,6 +150,7 @@ Rect app_viewport(const App *app);
 void app_view_tracks(const App *app, const View *view, TrackList *list);
 const char *app_view_title(const App *app, const View *view);
 const char *app_category_name(int category);
+const char *app_settings_name(int page);
 
 bool ui_item(Ui *ui, Rect rect, int shelf, ItemKind kind, int value, Rect *screen, bool *focused);
 bool ui_deco(Ui *ui, Rect rect, int shelf, Rect *screen);
