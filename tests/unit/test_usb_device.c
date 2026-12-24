@@ -190,6 +190,52 @@ static void test_unsupported_descriptors_stall(void)
     expect_stall(make_setup(0x00, GET_DESCRIPTOR, 0x0100, 0, 18));
 }
 
+static uint16_t bulk_packet_size(UsbReply reply, uint32_t endpoint_offset)
+{
+    return (uint16_t)(reply.data[endpoint_offset + 4] | reply.data[endpoint_offset + 5] << 8);
+}
+
+static void expect_configuration(uint8_t type, uint16_t packet_size)
+{
+    UsbReply reply = descriptor(type, 0, 255);
+    CHECK_EQ(reply.kind, USB_REPLY_DATA);
+    CHECK_EQ(reply.length, 32);
+    CHECK_EQ(reply.data[1], type);
+    CHECK_EQ(reply.data[2] | reply.data[3] << 8, 32);
+    CHECK_EQ(reply.data[20], 0x81);
+    CHECK_EQ(bulk_packet_size(reply, 18), packet_size);
+    CHECK_EQ(reply.data[27], 0x01);
+    CHECK_EQ(bulk_packet_size(reply, 25), packet_size);
+}
+
+static void test_high_speed_descriptors(void)
+{
+    usb_device_speed(true, true);
+    UsbReply qualifier = descriptor(6, 0, 255);
+    CHECK_EQ(qualifier.kind, USB_REPLY_DATA);
+    CHECK_EQ(qualifier.length, 10);
+    CHECK_EQ(qualifier.data[0], 10);
+    CHECK_EQ(qualifier.data[1], 6);
+    CHECK_EQ(qualifier.data[2] | qualifier.data[3] << 8, 0x0200);
+    CHECK_EQ(qualifier.data[7], 64);
+    CHECK_EQ(qualifier.data[8], 1);
+    expect_configuration(2, 512);
+    expect_configuration(7, 64);
+    CHECK_EQ(descriptor(7, 0, 9).length, 9);
+    expect_stall(make_setup(DEVICE_TO_HOST, GET_DESCRIPTOR, 0x0601, 0, 10));
+    expect_stall(make_setup(DEVICE_TO_HOST, GET_DESCRIPTOR, 0x0701, 0, 255));
+
+    /* Able to, but on a full-speed port. */
+    usb_device_speed(true, false);
+    CHECK_EQ(descriptor(6, 0, 255).length, 10);
+    expect_configuration(2, 64);
+    expect_configuration(7, 512);
+
+    usb_device_speed(false, false);
+    expect_configuration(2, 64);
+    test_unsupported_descriptors_stall();
+}
+
 static void test_set_address(void)
 {
     expect_ack(make_setup(0x00, 5, 9, 0, 0), USB_ACTION_SET_ADDRESS, 9);
@@ -272,6 +318,7 @@ int main(void)
     test_configuration_descriptor();
     test_string_descriptors();
     test_unsupported_descriptors_stall();
+    test_high_speed_descriptors();
     test_set_address();
     test_configuration();
     test_get_status();

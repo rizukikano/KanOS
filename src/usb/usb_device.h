@@ -5,6 +5,7 @@
 
 enum {
     USB_PACKET = 64,
+    USB_HIGH_SPEED_PACKET = 512,
     USB_BULK_IN_ENDPOINT = 0x81,
     USB_BULK_OUT_ENDPOINT = 0x01
 };
@@ -42,3 +43,5 @@ typedef struct UsbReply {
 
 UsbSetup usb_setup_parse(const uint8_t bytes[8]);
 UsbReply usb_device_setup(UsbSetup setup);
+/* capable: the port may run at high speed. high: it does now, so bulk packets are 512 bytes. */
+void usb_device_speed(bool capable, bool high);

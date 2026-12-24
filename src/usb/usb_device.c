@@ -1,5 +1,7 @@
 #include "usb_device.h"
 
+#include <string.h>
+
 enum {
     ROUTE_GET_STATUS_DEVICE = 0x8000,
     ROUTE_GET_STATUS_INTERFACE = 0x8100,
@@ -16,6 +18,10 @@ enum {
     DESCRIPTOR_DEVICE = 1,
     DESCRIPTOR_CONFIGURATION = 2,
     DESCRIPTOR_STRING = 3,
+    DESCRIPTOR_DEVICE_QUALIFIER = 6,
+    DESCRIPTOR_OTHER_SPEED = 7,
+    BULK_IN_PACKET_OFFSET = 22,
+    BULK_OUT_PACKET_OFFSET = 29,
 
     FEATURE_ENDPOINT_HALT = 0,
     MAX_ADDRESS = 127,
@@ -38,6 +44,8 @@ static const uint8_t configuration_descriptor[] = {
     7, 5, USB_BULK_IN_ENDPOINT, 0x02, USB_PACKET, 0, 0,
     7, 5, USB_BULK_OUT_ENDPOINT, 0x02, USB_PACKET, 0, 0,
 };
+
+static const uint8_t device_qualifier[] = {10, 6, 0x00, 0x02, 0, 0, 0, USB_PACKET, 1, 0};
 
 static const uint8_t language_descriptor[] = {4, 3, 0x09, 0x04};
 
@@ -64,6 +72,9 @@ static const Blob string_descriptors[] = {
 static const uint8_t zero_status[STATUS_BYTES];
 static const uint8_t max_lun[1];
 static uint8_t configuration;
+static uint8_t configuration_reply[sizeof configuration_descriptor];
+static bool high_capable;
+static bool high_speed;
 
 UsbSetup usb_setup_parse(const uint8_t bytes[8])
 {
@@ -93,6 +104,23 @@ static UsbReply data(const uint8_t *bytes, uint16_t length, UsbSetup setup)
                       .length = length < setup.length ? length : setup.length};
 }
 
+static void put_packet_size(uint8_t *bytes, uint16_t size)
+{
+    bytes[0] = (uint8_t)size;
+    bytes[1] = (uint8_t)(size >> 8);
+}
+
+/* type 2 describes the speed in use, type 7 the other one. */
+static UsbReply configuration_data(uint8_t type, bool high, UsbSetup setup)
+{
+    uint16_t size = high ? USB_HIGH_SPEED_PACKET : USB_PACKET;
+    memcpy(configuration_reply, configuration_descriptor, sizeof configuration_reply);
+    configuration_reply[1] = type;
+    put_packet_size(configuration_reply + BULK_IN_PACKET_OFFSET, size);
+    put_packet_size(configuration_reply + BULK_OUT_PACKET_OFFSET, size);
+    return data(configuration_reply, sizeof configuration_reply, setup);
+}
+
 static UsbReply get_descriptor(UsbSetup setup)
 {
     uint8_t type = (uint8_t)(setup.value >> 8);
@@ -101,7 +129,13 @@ static UsbReply get_descriptor(UsbSetup setup)
         return data(device_descriptor, sizeof device_descriptor, setup);
     }
     if (type == DESCRIPTOR_CONFIGURATION && index == 0) {
-        return data(configuration_descriptor, sizeof configuration_descriptor, setup);
+        return configuration_data(type, high_speed, setup);
+    }
+    if (type == DESCRIPTOR_DEVICE_QUALIFIER && index == 0 && high_capable) {
+        return data(device_qualifier, sizeof device_qualifier, setup);
+    }
+    if (type == DESCRIPTOR_OTHER_SPEED && index == 0 && high_capable) {
+        return configuration_data(type, !high_speed, setup);
     }
     if (type == DESCRIPTOR_STRING &&
         index < sizeof string_descriptors / sizeof string_descriptors[0]) {
@@ -150,6 +184,12 @@ static UsbReply mass_storage_request(UsbSetup setup, UsbReply accepted)
         return stall();
     }
     return accepted;
+}
+
+void usb_device_speed(bool capable, bool high)
+{
+    high_capable = capable;
+    high_speed = high;
 }
 
 UsbReply usb_device_setup(UsbSetup setup)
