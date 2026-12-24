@@ -166,8 +166,8 @@ The player's own updater installs the image. This has worked on a player.
 2. Connect the player by USB. Its system drive appears as **DAP Sys**.
 3. Copy the image (`kanofw.img` in the release zip) to the top folder of
    DAP Sys, named exactly `RKNANOFW.IMG`.
-4. Put the [card files](#card-files) on the SD card: `python flasher.py --card E:\`, with the card's
-   drive letter.
+4. Open the SD card's drive and copy everything inside the zip's `sdcard` folder to its top folder. If the
+   card already has `kanofw.sav` and `kanofw.lib`, skip those two to keep your settings and library.
 5. Eject both drives, unplug USB and **take the SD card out**.
 6. Press the **reset** pinhole once, then **Power**. "KanOS" fades in.
 7. Hold Power to turn the player off, put the card back and press Power.
