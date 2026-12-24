@@ -6,10 +6,13 @@
 
 enum {
     DISK_SECTORS = 64,
+    DISK_ROOM = 160,
     SECTOR = 512,
     PACKET = 64,
+    HIGH_PACKET = 512,
+    LONG_BLOCKS = MSC_BUFFER_SECTORS + 6,
     NEVER = 0xFFFFFFFF,
-    TRANSFER_CAPACITY = 4096,
+    TRANSFER_CAPACITY = 80 * 512,
     DRAIN_LIMIT = 400,
     CSW_BYTES = 13,
     IN_ENDPOINT = 0x81,
@@ -17,10 +20,13 @@ enum {
 };
 
 static Msc msc;
-static uint8_t disk[DISK_SECTORS][SECTOR];
+static uint8_t buffer[MSC_BUFFER_BYTES];
+static uint8_t disk[DISK_ROOM][SECTOR];
 static int disk_context_marker;
 static int read_calls;
 static int write_calls;
+static uint32_t last_read_count;
+static uint32_t last_write_count;
 static uint32_t read_lbas[DISK_SECTORS];
 static uint32_t fail_read_lba;
 static uint32_t fail_write_lba;
@@ -40,35 +46,44 @@ static uint8_t outgoing_byte(uint32_t index)
     return (uint8_t)((index * 13 + 5) ^ (index >> 9));
 }
 
-static bool read_sector(void *context, uint32_t lba, uint32_t count, void *buffer)
+/* A call fails as a whole, the way one multi-block card command does. */
+static bool usable(uint32_t lba, uint32_t count, uint32_t failing)
+{
+    CHECK(count >= 1 && count <= MSC_BUFFER_SECTORS);
+    bool inside = lba < DISK_ROOM && count <= DISK_ROOM - lba;
+    return inside && !(failing >= lba && failing - lba < count);
+}
+
+static bool read_sectors(void *context, uint32_t lba, uint32_t count, void *out)
 {
     CHECK(context == &disk_context_marker);
-    CHECK_EQ(count, 1);
     if (read_calls < (int)DISK_SECTORS) {
         read_lbas[read_calls] = lba;
     }
     read_calls++;
-    if (lba == fail_read_lba || lba >= DISK_SECTORS) {
+    last_read_count = count;
+    if (!usable(lba, count, fail_read_lba)) {
         return false;
     }
-    memcpy(buffer, disk[lba], SECTOR);
+    memcpy(out, disk[lba], count * SECTOR);
     return true;
 }
 
-static bool write_sector(void *context, uint32_t lba, const void *buffer)
+static bool write_sectors(void *context, uint32_t lba, uint32_t count, const void *in)
 {
     CHECK(context == &disk_context_marker);
     write_calls++;
-    if (lba == fail_write_lba || lba >= DISK_SECTORS) {
+    last_write_count = count;
+    if (!usable(lba, count, fail_write_lba)) {
         return false;
     }
-    memcpy(disk[lba], buffer, SECTOR);
+    memcpy(disk[lba], in, count * SECTOR);
     return true;
 }
 
 static void setup_with_sectors(uint32_t sectors)
 {
-    for (uint32_t lba = 0; lba < DISK_SECTORS; lba++) {
+    for (uint32_t lba = 0; lba < DISK_ROOM; lba++) {
         for (uint32_t offset = 0; offset < SECTOR; offset++) {
             disk[lba][offset] = pattern(lba, offset);
         }
@@ -80,7 +95,7 @@ static void setup_with_sectors(uint32_t sectors)
     for (uint32_t index = 0; index < sizeof outgoing; index++) {
         outgoing[index] = outgoing_byte(index);
     }
-    msc_init(&msc, (MscDisk){read_sector, write_sector, sectors, &disk_context_marker});
+    msc_init(&msc, (MscDisk){read_sectors, write_sectors, sectors, &disk_context_marker}, buffer);
 }
 
 static void setup(void)
@@ -137,7 +152,7 @@ static uint32_t drain(uint32_t capacity)
     transferred = 0;
     packet_count = 0;
     largest_packet = 0;
-    uint8_t packet[PACKET];
+    uint8_t packet[HIGH_PACKET];
     uint32_t length = 0;
     for (int attempts = 0; attempts < (int)DRAIN_LIMIT; attempts++) {
         if (!msc_next_in(&msc, packet, capacity, &length)) {
@@ -335,10 +350,22 @@ static void test_read_multiple_sectors(void)
     CHECK_EQ(packet_count, 24 + 1);
     CHECK_EQ(largest_packet, PACKET);
     expect_csw_at(3 * SECTOR, 20, 0, 0);
-    CHECK_EQ(read_calls, 3);
+    CHECK_EQ(read_calls, 1);
     CHECK_EQ(read_lbas[0], 3);
-    CHECK_EQ(read_lbas[1], 4);
-    CHECK_EQ(read_lbas[2], 5);
+    CHECK_EQ(last_read_count, 3);
+}
+
+static void test_read_longer_than_the_buffer(void)
+{
+    setup_with_sectors(DISK_ROOM);
+    send_block_command(24, 0x28, 5, LONG_BLOCKS, LONG_BLOCKS * SECTOR, true);
+    verify_read(5, LONG_BLOCKS, HIGH_PACKET);
+    CHECK_EQ(packet_count, LONG_BLOCKS + 1);
+    CHECK_EQ(largest_packet, HIGH_PACKET);
+    expect_csw_at(LONG_BLOCKS * SECTOR, 24, 0, 0);
+    CHECK_EQ(read_calls, 2);
+    CHECK_EQ(read_lbas[1], 5 + MSC_BUFFER_SECTORS);
+    CHECK_EQ(last_read_count, LONG_BLOCKS - MSC_BUFFER_SECTORS);
 }
 
 static void test_read_with_small_in_capacity(void)
@@ -347,7 +374,7 @@ static void test_read_with_small_in_capacity(void)
     send_block_command(21, 0x28, 60, 4, 4 * SECTOR, true);
     verify_read(60, 4, 20);
     expect_csw_at(4 * SECTOR, 21, 0, 0);
-    CHECK_EQ(read_calls, 4);
+    CHECK_EQ(read_calls, 1);
 }
 
 static void test_read_reads_lazily(void)
@@ -360,12 +387,11 @@ static void test_read_reads_lazily(void)
     CHECK(msc_next_in(&msc, packet, PACKET, &length));
     CHECK_EQ(length, 64);
     CHECK_EQ(read_calls, 1);
-    for (int index = 0; index < 7; index++) {
+    CHECK_EQ(last_read_count, 2);
+    for (int index = 0; index < 8; index++) {
         CHECK(msc_next_in(&msc, packet, PACKET, &length));
     }
     CHECK_EQ(read_calls, 1);
-    CHECK(msc_next_in(&msc, packet, PACKET, &length));
-    CHECK_EQ(read_calls, 2);
     CHECK_EQ(packet[0], pattern(1, 0));
 }
 
@@ -398,7 +424,8 @@ static void test_write_multiple_sectors(void)
 {
     setup();
     write_and_check(30, 10, 3, PACKET);
-    CHECK_EQ(write_calls, 3);
+    CHECK_EQ(write_calls, 1);
+    CHECK_EQ(last_write_count, 3);
     CHECK_EQ(read_calls, 0);
     CHECK_EQ(disk[9][0], pattern(9, 0));
     CHECK_EQ(disk[13][SECTOR - 1], pattern(13, SECTOR - 1));
@@ -408,9 +435,32 @@ static void test_write_with_odd_packet_sizes(void)
 {
     setup();
     write_and_check(31, 40, 3, 37);
-    CHECK_EQ(write_calls, 3);
+    CHECK_EQ(write_calls, 1);
     write_and_check(32, 50, 2, 61);
-    CHECK_EQ(write_calls, 5);
+    CHECK_EQ(write_calls, 2);
+}
+
+static void test_write_longer_than_the_buffer(void)
+{
+    setup_with_sectors(DISK_ROOM);
+    send_block_command(48, 0x2A, 20, LONG_BLOCKS, LONG_BLOCKS * SECTOR, false);
+    send_out(outgoing, MSC_BUFFER_BYTES - HIGH_PACKET, HIGH_PACKET);
+    CHECK_EQ(write_calls, 0);
+    send_out(outgoing + MSC_BUFFER_BYTES - HIGH_PACKET, HIGH_PACKET, HIGH_PACKET);
+    CHECK_EQ(write_calls, 1);
+    CHECK_EQ(last_write_count, MSC_BUFFER_SECTORS);
+    CHECK_EQ(drain(PACKET), 0);
+    send_out(outgoing + MSC_BUFFER_BYTES, (LONG_BLOCKS - MSC_BUFFER_SECTORS) * SECTOR, HIGH_PACKET);
+    expect_only_csw(48, 0, 0);
+    CHECK_EQ(write_calls, 2);
+    CHECK_EQ(last_write_count, LONG_BLOCKS - MSC_BUFFER_SECTORS);
+    CHECK_EQ(disk[19][0], pattern(19, 0));
+    CHECK_EQ(disk[20][0], outgoing[0]);
+    CHECK_EQ(disk[20 + LONG_BLOCKS][0], pattern(20 + LONG_BLOCKS, 0));
+
+    /* Packets that straddle the end of the buffer. */
+    write_and_check(49, 80, LONG_BLOCKS, 61);
+    CHECK_EQ(write_calls, 4);
 }
 
 static void test_write_zero_length_packet_ignored(void)
@@ -421,6 +471,7 @@ static void test_write_zero_length_packet_ignored(void)
     send_out(outgoing, SECTOR, PACKET);
     expect_only_csw(33, 0, 0);
     CHECK_EQ(write_calls, 1);
+    CHECK_EQ(last_write_count, 1);
     CHECK_EQ(disk[2][100], outgoing[100]);
 }
 
@@ -444,12 +495,22 @@ static void test_write_failure_consumes_remaining_data(void)
     CHECK_EQ(drain(PACKET), 0);
     CHECK(!msc_take_stall_in(&msc));
     msc_receive(&msc, outgoing + 3 * SECTOR - PACKET, PACKET);
-    expect_only_csw(35, 2 * SECTOR, 1);
-    CHECK_EQ(write_calls, 2);
-    CHECK_EQ(disk[10][17], outgoing[17]);
+    expect_only_csw(35, 3 * SECTOR, 1);
+    CHECK_EQ(write_calls, 1);
+    CHECK_EQ(disk[10][17], pattern(10, 17));
     CHECK_EQ(disk[11][17], pattern(11, 17));
     CHECK_EQ(disk[12][17], pattern(12, 17));
     expect_sense(36, 3, 0x0C);
+
+    /* What an earlier write of the same command stored stays, and is not in the residue. */
+    setup_with_sectors(DISK_ROOM);
+    fail_write_lba = 20 + MSC_BUFFER_SECTORS + 1;
+    send_block_command(39, 0x2A, 20, LONG_BLOCKS, LONG_BLOCKS * SECTOR, false);
+    send_out(outgoing, LONG_BLOCKS * SECTOR, HIGH_PACKET);
+    expect_only_csw(39, (LONG_BLOCKS - MSC_BUFFER_SECTORS) * SECTOR, 1);
+    CHECK_EQ(write_calls, 2);
+    CHECK_EQ(disk[20][3], outgoing[3]);
+    CHECK_EQ(disk[20 + MSC_BUFFER_SECTORS][3], pattern(20 + MSC_BUFFER_SECTORS, 3));
 }
 
 static void test_read_failure_mid_transfer(void)
@@ -457,12 +518,18 @@ static void test_read_failure_mid_transfer(void)
     setup();
     fail_read_lba = 5;
     send_block_command(37, 0x28, 3, 4, 4 * SECTOR, true);
-    CHECK_EQ(drain(PACKET), 2 * SECTOR);
-    CHECK_EQ(read_calls, 3);
-    CHECK(transfer[2 * SECTOR - 1] == pattern(4, SECTOR - 1));
-    expect_stall_then_csw(37, 2 * SECTOR, 1);
+    expect_stall_then_csw(37, 4 * SECTOR, 1);
     expect_sense(38, 3, 0x11);
-    CHECK_EQ(read_calls, 3);
+    CHECK_EQ(read_calls, 1);
+
+    /* The part that was read before the failing one still reaches the host. */
+    setup_with_sectors(DISK_ROOM);
+    fail_read_lba = MSC_BUFFER_SECTORS + 2;
+    send_block_command(39, 0x28, 0, LONG_BLOCKS, LONG_BLOCKS * SECTOR, true);
+    CHECK_EQ(drain(HIGH_PACKET), MSC_BUFFER_BYTES);
+    CHECK(transfer[MSC_BUFFER_BYTES - 1] == pattern(MSC_BUFFER_SECTORS - 1, SECTOR - 1));
+    expect_stall_then_csw(39, (LONG_BLOCKS - MSC_BUFFER_SECTORS) * SECTOR, 1);
+    CHECK_EQ(read_calls, 2);
 }
 
 static void test_read_out_of_range(void)
@@ -725,7 +792,19 @@ static void test_reset_abandons_transfer(void)
     msc_reset(&msc);
     send_simple(97, 0x00, 0);
     expect_only_csw(97, 0, 0);
-    CHECK_EQ(write_calls, 1);
+    CHECK_EQ(write_calls, 0);
+}
+
+static void test_commands_are_counted_since_the_reset(void)
+{
+    setup();
+    CHECK_EQ(msc_commands(&msc), 0);
+    send_simple(120, 0x12, 36);
+    CHECK_EQ(drain(PACKET), 36 + CSW_BYTES);
+    send_simple(121, 0x00, 0);
+    CHECK_EQ(msc_commands(&msc), 2);
+    msc_reset(&msc);
+    CHECK_EQ(msc_commands(&msc), 0);
 }
 
 static void test_early_halt_clear_is_ignored(void)
@@ -767,11 +846,13 @@ int main(void)
     test_mode_sense();
     test_commands_without_data();
     test_read_multiple_sectors();
+    test_read_longer_than_the_buffer();
     test_read_with_small_in_capacity();
     test_read_reads_lazily();
     test_read_zero_blocks();
     test_write_multiple_sectors();
     test_write_with_odd_packet_sizes();
+    test_write_longer_than_the_buffer();
     test_write_zero_length_packet_ignored();
     test_write_longer_than_command_is_consumed();
     test_write_failure_consumes_remaining_data();
@@ -794,6 +875,7 @@ int main(void)
     test_eject();
     test_empty_disk_reports_no_medium();
     test_reset_abandons_transfer();
+    test_commands_are_counted_since_the_reset();
     test_early_halt_clear_is_ignored();
     test_halt_clear_without_stall_changes_nothing();
     test_command_ignored_while_status_pending();

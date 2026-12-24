@@ -122,6 +122,8 @@ static const GrfWrite PHY_OFF[] = {
     {0xB4, 0x00010001}, {0xB4, 0x000E0004}, {0xB8, 0x00010001}, {0x98, 0x00040000}};
 
 static Msc msc;
+/* Word aligned, which is the card driver's fast path. */
+static uint32_t msc_words[MSC_BUFFER_BYTES / 4];
 static uint32_t setup_words[2];
 static uint32_t packet_words[AUDIO_WORDS];
 static UsbAudio audio;
@@ -545,7 +547,7 @@ bool usb_start_audio(UsbAudioSink sink)
 {
     audio_sink = sink;
     usb_audio_reset(&audio);
-    msc_init(&msc, (MscDisk){0});
+    msc_init(&msc, (MscDisk){0}, (uint8_t *)msc_words);
     return connect();
 }
 
@@ -557,7 +559,7 @@ bool usb_audio_stream(UsbAudioFormat *format)
 bool usb_start(MscDisk disk)
 {
     audio_sink = NULL;
-    msc_init(&msc, disk);
+    msc_init(&msc, disk, (uint8_t *)msc_words);
     return connect();
 }
 

@@ -399,16 +399,6 @@ enum {
     USB_MESSAGE_MS = 2500
 };
 
-static bool usb_read_sectors(void *context, uint32_t lba, uint32_t count, void *buffer)
-{
-    return sdmmc_read(context, lba, count, buffer);
-}
-
-static bool usb_write_sector(void *context, uint32_t lba, const void *buffer)
-{
-    return sdmmc_write(context, lba, buffer);
-}
-
 static UsbPanel usb_panel;
 
 /* USB audio brings a packet every millisecond and holds only one, so it is polled every few rows. */
@@ -453,7 +443,7 @@ static void run_usb_transfer(void)
     playback_shutdown();
     usb_panel.dac = false;
     show_usb_stage(USB_STAGE_STARTING);
-    MscDisk disk = {usb_read_sectors, usb_write_sector, card_sectors, 0};
+    MscDisk disk = {sdmmc_read, sdmmc_write_sectors, card_sectors, 0};
     if (!usb_start(disk)) {
         show_usb_stage(USB_STAGE_FAILED);
         delay_ms(USB_MESSAGE_MS);

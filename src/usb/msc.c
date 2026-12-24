@@ -76,8 +76,6 @@ typedef struct Plan {
     bool buffered;
 } Plan;
 
-_Static_assert(sizeof(Msc) <= 1100, "Msc must stay small");
-
 static uint32_t le32(const uint8_t *bytes)
 {
     return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 |
@@ -160,7 +158,7 @@ static Plan fail(Msc *msc, uint8_t key, uint8_t code)
 
 static Plan reply(Msc *msc, const uint8_t *bytes, uint32_t length)
 {
-    memcpy(msc->sector, bytes, length);
+    memcpy(msc->buffer, bytes, length);
     return (Plan){.direction = DIRECTION_TO_HOST, .length = length, .buffered = true};
 }
 
@@ -309,7 +307,7 @@ static void plan_transfer(Msc *msc, Plan plan)
     }
     msc->data_left = plan.length;
     if (plan.buffered) {
-        msc->filled = (uint16_t)plan.length;
+        msc->filled = plan.length;
     }
 }
 
@@ -328,6 +326,7 @@ static void start_command(Msc *msc, const uint8_t *cbw)
     msc->status = STATUS_PASSED;
     msc->position = 0;
     msc->filled = 0;
+    msc->commands++;
     plan_transfer(msc, execute(msc, cbw + CBW_COMMAND_OFFSET));
     enter_data_phase(msc);
 }
@@ -342,11 +341,13 @@ static void receive_cbw(Msc *msc, const uint8_t *packet, uint32_t length)
     start_command(msc, packet);
 }
 
-static void commit_sector(Msc *msc)
+/* One disk write for everything collected; a failure fails the rest of the command. */
+static void commit(Msc *msc)
 {
-    if (msc->disk.write(msc->disk.context, msc->lba, msc->sector)) {
-        msc->lba++;
-        msc->residue -= MSC_SECTOR_BYTES;
+    uint32_t sectors = msc->position / MSC_SECTOR_BYTES;
+    if (msc->disk.write(msc->disk.context, msc->lba, sectors, msc->buffer)) {
+        msc->lba += sectors;
+        msc->residue -= msc->position;
     } else {
         set_failure(msc, KEY_MEDIUM_ERROR, CODE_WRITE_ERROR);
         msc->data_left = 0;
@@ -361,15 +362,16 @@ static void receive_data(Msc *msc, const uint8_t *packet, uint32_t length)
     }
     msc->host_left -= length;
     while (length > 0 && msc->data_left > 0) {
-        uint32_t chunk = MSC_SECTOR_BYTES - msc->position;
+        uint32_t chunk = MSC_BUFFER_BYTES - msc->position;
         chunk = chunk < length ? chunk : length;
-        memcpy(msc->sector + msc->position, packet, chunk);
-        msc->position = (uint16_t)(msc->position + chunk);
+        chunk = chunk < msc->data_left ? chunk : msc->data_left;
+        memcpy(msc->buffer + msc->position, packet, chunk);
+        msc->position += chunk;
         msc->data_left -= chunk;
         packet += chunk;
         length -= chunk;
-        if (msc->position == MSC_SECTOR_BYTES) {
-            commit_sector(msc);
+        if (msc->position == MSC_BUFFER_BYTES || msc->data_left == 0) {
+            commit(msc);
         }
     }
     if (msc->host_left == 0) {
@@ -377,14 +379,14 @@ static void receive_data(Msc *msc, const uint8_t *packet, uint32_t length)
     }
 }
 
-void msc_init(Msc *msc, MscDisk disk)
+void msc_init(Msc *msc, MscDisk disk, uint8_t *buffer)
 {
-    *msc = (Msc){.disk = disk};
+    *msc = (Msc){.disk = disk, .buffer = buffer};
 }
 
 void msc_reset(Msc *msc)
 {
-    *msc = (Msc){.disk = msc->disk, .ejected = msc->ejected};
+    *msc = (Msc){.disk = msc->disk, .buffer = msc->buffer, .ejected = msc->ejected};
 }
 
 void msc_receive(Msc *msc, const uint8_t *packet, uint32_t length)
@@ -399,17 +401,20 @@ void msc_receive(Msc *msc, const uint8_t *packet, uint32_t length)
     }
 }
 
-static bool fill_sector(Msc *msc)
+/* One disk read for as much of the command as the buffer holds. */
+static bool fill_buffer(Msc *msc)
 {
-    if (!msc->disk.read(msc->disk.context, msc->lba, 1, msc->sector)) {
+    uint32_t sectors = msc->data_left / MSC_SECTOR_BYTES;
+    sectors = sectors < MSC_BUFFER_SECTORS ? sectors : MSC_BUFFER_SECTORS;
+    if (!msc->disk.read(msc->disk.context, msc->lba, sectors, msc->buffer)) {
         set_failure(msc, KEY_MEDIUM_ERROR, CODE_READ_ERROR);
         msc->data_left = 0;
         finish_in(msc);
         return false;
     }
-    msc->lba++;
+    msc->lba += sectors;
     msc->position = 0;
-    msc->filled = MSC_SECTOR_BYTES;
+    msc->filled = sectors * MSC_SECTOR_BYTES;
     return true;
 }
 
@@ -435,13 +440,13 @@ bool msc_next_in(Msc *msc, uint8_t *out, uint32_t capacity, uint32_t *length)
     if (msc->state != STATE_DATA_IN || capacity == 0) {
         return false;
     }
-    if (msc->position == msc->filled && !fill_sector(msc)) {
+    if (msc->position == msc->filled && !fill_buffer(msc)) {
         return false;
     }
-    uint32_t chunk = (uint32_t)(msc->filled - msc->position);
+    uint32_t chunk = msc->filled - msc->position;
     chunk = chunk < capacity ? chunk : capacity;
-    memcpy(out, msc->sector + msc->position, chunk);
-    msc->position = (uint16_t)(msc->position + chunk);
+    memcpy(out, msc->buffer + msc->position, chunk);
+    msc->position += chunk;
     msc->data_left -= chunk;
     msc->host_left -= chunk;
     msc->residue -= chunk;
@@ -469,4 +474,9 @@ void msc_halt_cleared(Msc *msc, uint8_t endpoint)
 bool msc_ejected(const Msc *msc)
 {
     return msc->ejected;
+}
+
+uint32_t msc_commands(const Msc *msc)
+{
+    return msc->commands;
 }
