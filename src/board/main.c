@@ -685,7 +685,18 @@ static void run_firmware_update(void)
 
 static void watch_power(uint32_t now)
 {
+    static bool usb_connected;
     BatteryState battery = device_battery();
+    if (battery.usb_power != usb_connected) {
+        usb_connected = battery.usb_power;
+        if (usb_connected) {
+            last_input_ms = now;
+            if (screen_off) {
+                set_screen(true);
+            }
+        }
+        app_usb_cable(&app, usb_connected);
+    }
     if (app.player.playing || battery.usb_power) {
         last_busy_ms = now;
     }

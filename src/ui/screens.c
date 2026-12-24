@@ -465,6 +465,19 @@ static void build_eq(Ui *ui)
     bottom_padding(ui, y + WIRELESS_ROW + 8);
 }
 
+static void build_usb(Ui *ui)
+{
+    static const char *const LABELS[] = {"File transfer", "USB DAC", "Charge only"};
+    int y = 6;
+    ui_section(ui, y, "USB connected");
+    y += SECTION_GAP;
+    for (int row = 0; row < 3; row++) {
+        wireless_row(ui, y, SETTING_USB + row, LABELS[row], "", COLOR_TEXT_2);
+        y += WIRELESS_ROW + 4;
+    }
+    bottom_padding(ui, y);
+}
+
 static void build_bluetooth(Ui *ui)
 {
     int y = 6;
@@ -742,6 +755,9 @@ void screen_build(Ui *ui)
         break;
     case VIEW_DIAGNOSTICS:
         build_diagnostics(ui);
+        break;
+    case VIEW_USB:
+        build_usb(ui);
         break;
     case VIEW_PLAYER_MENU:
         build_player_menu(ui);

@@ -161,6 +161,8 @@ const char *app_view_title(const App *app, const View *view)
         return "Equalizer";
     case VIEW_DIAGNOSTICS:
         return "Diagnostics";
+    case VIEW_USB:
+        return "USB";
     case VIEW_PLAYER_MENU:
         return "Now playing";
     case VIEW_TRACKS:
@@ -723,6 +725,8 @@ static void activate(App *app, const Item *item)
             wireless_scan();
         } else if (item->value == SETTING_USB || item->value == SETTING_USB_DAC) {
             app->usb_requested = item->value == SETTING_USB ? APP_USB_STORAGE : APP_USB_DAC;
+        } else if (item->value == SETTING_USB_CHARGE) {
+            pop_view(app);
         } else if (item->value == SETTING_RESCAN) {
             app->usb_requested = APP_RESCAN;
         } else if (item->value == SETTING_UPDATE) {
@@ -1125,6 +1129,31 @@ void app_lock(App *app)
     app->adjusting = false;
     app->eq_field = 0;
     app->dirty = true;
+}
+
+/* Call when the cable goes in or out, not on every pass: the choice is offered once per connection. */
+void app_usb_cable(App *app, bool connected)
+{
+    app->dirty = true;
+    if (connected) {
+        if (app->picking) {
+            finish_pick(app, false);
+        }
+        app->locked = false;
+        app->adjusting = false;
+        app->eq_field = 0;
+        push_view(app, VIEW_USB, 0);
+        return;
+    }
+    for (int index = 1; index < app->depth; index++) {
+        if (app->views[index].kind == VIEW_USB) {
+            app->depth--;
+            memmove(&app->views[index], &app->views[index + 1],
+                    (size_t)(app->depth - index) * sizeof app->views[0]);
+            follow_focus(app);
+            return;
+        }
+    }
 }
 
 int app_unlock_progress(const App *app)

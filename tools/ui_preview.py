@@ -3,8 +3,9 @@
     ..\\toolchains\\.venv\\Scripts\\python.exe tools\\ui_preview.py
 
 Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), hold, vol:N, volhold:N
-(volume key held), lock, t:MS (wait), shot:NAME. volume:N, row:N and position:S fail unless the
-volume, the highlighted row or the playing position in whole seconds is that value.
+(volume key held), lock, usb:1 / usb:0 (cable in / out), t:MS (wait), shot:NAME. volume:N, row:N,
+position:S, depth:N and request:N fail unless the volume, the highlighted row, the playing position in
+whole seconds, the number of open pages or the AppUsb request is that value.
 Writes build/preview/<name>.png and build/preview/sheet.png. Fails if strip rendering and
 whole-frame rendering ever differ.
 """
@@ -64,6 +65,19 @@ SCENARIOS = [
     ["back", "w:3", "ok", "w:2", "ok", "shot:50_bluetooth", "w:3", "shot:51_bluetooth_devices"],
     ["back", "w:3", "ok", "w:5", "ok", "ok", "ok", "ok", "shot:47_accent_blue", "back", "back", "shot:48_home_blue"],
     ["back", "w:3", "ok", "w:7", "ok", "ok", "t:1000", "shot:38_settings_power", "w:2", "ok", "shot:39_settings_unplug", "w:3", "t:600", "shot:40_settings_battery", "w:9", "t:600", "shot:41_settings_about", "w:-1", "t:600", "shot:42_settings_back"],
+]
+
+
+SCENARIOS += [
+    ["usb:1", "depth:2", "shot:82_usb_choice", "ok", "request:1", "w:1", "ok", "request:2", "usb:0", "depth:1",
+     "shot:83_usb_unplugged"],
+    ["usb:1", "w:2", "ok", "request:0", "depth:1", "usb:0", "depth:1"],
+    ["usb:1", "back", "depth:1"],
+    ["w:1", "ok", "w:2", "ok", "lock", "usb:1", "depth:3", "shot:84_usb_from_lock", "hold", "depth:4", "usb:0",
+     "depth:3", "shot:85_usb_unplugged_under_player", "hold", "depth:2"],
+    ["hold", "usb:1", "shot:86_usb_over_picker", "w:1", "row:1", "usb:0", "depth:1", "w:1", "row:1"],
+    ["w:1", "ok", "back", "w:1", "ok", "w:2", "ok", "hold", "back", "w:3", "ok", "usb:1", "usb:0", "usb:1",
+     "shot:87_usb_deep"],
 ]
 
 

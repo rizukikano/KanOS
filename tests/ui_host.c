@@ -99,6 +99,12 @@ static int run(const char *directory, const char *token)
     if (strncmp(token, "row:", 4) == 0) {
         return expect("row", app.views[app.depth - 1].focus, token + 4);
     }
+    if (strncmp(token, "depth:", 6) == 0) {
+        return expect("depth", app.depth, token + 6);
+    }
+    if (strncmp(token, "request:", 8) == 0) {
+        return expect("USB request", app_take_usb_request(&app), token + 8);
+    }
     if (strncmp(token, "position:", 9) == 0) {
         return expect("position (s)", (int)(app.player.position_ms / 1000), token + 9);
     }
@@ -108,6 +114,8 @@ static int run(const char *directory, const char *token)
         app_key(&app, APP_KEY_VOLUME, atoi(token + 4));
     } else if (strncmp(token, "volhold:", 8) == 0) {
         app_key(&app, APP_KEY_VOLUME_HOLD, atoi(token + 8));
+    } else if (strncmp(token, "usb:", 4) == 0) {
+        app_usb_cable(&app, atoi(token + 4) != 0);
     } else if (strcmp(token, "lock") == 0) {
         app_lock(&app);
     } else if (strcmp(token, "ok") == 0) {

@@ -51,6 +51,7 @@ typedef enum ViewKind {
     VIEW_BLUETOOTH,
     VIEW_EQ,
     VIEW_DIAGNOSTICS,
+    VIEW_USB,
     VIEW_PLAYER_MENU,
     VIEW_PLAYER
 } ViewKind;
@@ -165,6 +166,7 @@ void app_frame_done(App *app);
 bool app_take_save_request(App *app);
 void app_notify(App *app, const char *text);
 int app_take_usb_request(App *app);
+void app_usb_cable(App *app, bool connected);
 bool app_volume_holds(const App *app);
 uint32_t app_scrub_target(const App *app);
 bool app_take_power_off(App *app);
