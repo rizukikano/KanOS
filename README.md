@@ -59,7 +59,7 @@ Needs [Python 3.8+](https://www.python.org/downloads/).
 <details>
 <summary>Already on KanOS 1.1 or newer? Update with the SD card</summary>
 
-Copy `kanofw.img` to the SD card, then **Settings → System → Update from SD card** and hold **OK**. ([Details](docs/GUIDE.md#updating); not yet tried on a player.)
+Copy `kanofw.img` to the SD card, then **Settings → System → Update from SD card** and hold **OK**. ([Details](docs/GUIDE.md#updating).)
 
 </details>
 

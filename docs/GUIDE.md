@@ -12,7 +12,7 @@ Details behind the [README](../README.md).
 | Playback | Gapless, shuffle, repeat, seek, resume after power-off, ReplayGain, 10-band EQ with preamp, high/low gain |
 | Outputs | Headphone jack, Bluetooth headphones, USB DAC |
 | Screens | Now Playing, lock screen with full-width cover, Settings, Diagnostics |
-| Updating | From a `kanofw.img` on the SD card (V239 or later; not yet tried on a player) |
+| Updating | From a `kanofw.img` on the SD card (V239 or later) |
 | Power | Screen timeout, sleep timer, auto power-off, low-battery shutdown |
 | Text | Latin built in; Japanese, Chinese, Korean, Cyrillic and Greek with `extra.fnt` |
 
