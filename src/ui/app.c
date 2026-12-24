@@ -67,6 +67,31 @@ static void add_track(TrackList *list, int track)
     }
 }
 
+enum {
+    KEY_SYMBOL = '#',
+    KEY_OTHER_SCRIPT = 0x100,
+    KEY_LIMIT = 0x200
+};
+
+static const char *skip_article(const char *name)
+{
+    bool article = (name[0] == 'T' || name[0] == 't') && (name[1] == 'H' || name[1] == 'h') &&
+                   (name[2] == 'E' || name[2] == 'e') && name[3] == ' ';
+    return article ? name + 4 : name;
+}
+
+static int letter_key(const char *name)
+{
+    unsigned char first = (unsigned char)skip_article(name)[0];
+    if (first >= 'a' && first <= 'z') {
+        return first - 'a' + 'A';
+    }
+    if (first >= 'A' && first <= 'Z') {
+        return first;
+    }
+    return first < 0x80 ? KEY_SYMBOL : KEY_OTHER_SCRIPT | first;
+}
+
 static bool track_matches(const App *app, const View *view, int track)
 {
     switch (view->kind) {
@@ -84,6 +109,8 @@ static bool track_matches(const App *app, const View *view, int track)
             return app_is_liked(app, track);
         case SOURCE_GENRE:
             return library_album(library_track(track).album).genre == view->arg >> 4;
+        case SOURCE_LETTER:
+            return letter_key(library_track_title(track)) == view->arg >> 4;
         default:
             return true;
         }
@@ -142,7 +169,6 @@ void app_view_tracks(const App *app, const View *view, TrackList *list)
 
 const char *app_view_title(const App *app, const View *view)
 {
-    (void)app;
     switch (view->kind) {
     case VIEW_HOME:
         return "Home";
@@ -178,6 +204,8 @@ const char *app_view_title(const App *app, const View *view)
             return library_playlist_name(view->arg >> 4);
         case SOURCE_GENRE:
             return library_genre(view->arg >> 4);
+        case SOURCE_LETTER:
+            return app->letter;
         default:
             return "Songs";
         }
@@ -971,36 +999,33 @@ enum {
     SPIN_GAP_MS = 300,
     SPIN_CLICKS = 10,
     SPIN_CLICKS_PER_SECOND = 12,
-    PAGE_ROWS = 6,
-    PICK_KEYS = 64,
-    KEY_SYMBOL = '#',
-    KEY_OTHER_SCRIPT = 0x100
+    PAGE_ROWS = 6
 };
 
-static const char *sorted_name(const Item *item)
+/* The name a row is searched by, or NULL. On All songs a row's value is the track itself. */
+static const char *item_name(const Item *item)
 {
-    const char *name = item->kind == ITEM_ALBUM ? library_album(item->value).title
-                                                : library_artist(item->value);
-    bool article = (name[0] == 'T' || name[0] == 't') && (name[1] == 'H' || name[1] == 'h') &&
-                   (name[2] == 'E' || name[2] == 'e') && name[3] == ' ';
-    return article ? name + 4 : name;
+    switch (item->kind) {
+    case ITEM_ALBUM:
+        return library_album(item->value).title;
+    case ITEM_ARTIST:
+        return library_artist(item->value);
+    case ITEM_TRACK:
+        return library_track_title(item->value);
+    default:
+        return NULL;
+    }
 }
 
-static int letter_key(const char *name)
+/* All songs searches the whole library, beyond the rows the list can show. */
+static int pick_count(const Ui *ui)
 {
-    unsigned char first = (unsigned char)name[0];
-    if (first >= 'a' && first <= 'z') {
-        return first - 'a' + 'A';
-    }
-    if (first >= 'A' && first <= 'Z') {
-        return first;
-    }
-    return first < 0x80 ? KEY_SYMBOL : KEY_OTHER_SCRIPT | first;
+    return ui->view->kind == VIEW_SONGS ? library_track_count() : ui->count;
 }
 
-static bool names_item(const Item *item)
+static const char *pick_name(const Ui *ui, int index)
 {
-    return item->kind == ITEM_ALBUM || item->kind == ITEM_ARTIST;
+    return ui->view->kind == VIEW_SONGS ? library_track_title(index) : item_name(&ui->items[index]);
 }
 
 static void show_letter(App *app, int key, const char *name)
@@ -1019,49 +1044,59 @@ static void show_letter(App *app, int key, const char *name)
 
 static int first_with_key(const Ui *ui, int key)
 {
-    for (int index = 0; index < ui->count; index++) {
-        if (names_item(&ui->items[index]) && letter_key(sorted_name(&ui->items[index])) == key) {
+    int count = pick_count(ui);
+    for (int index = 0; index < count; index++) {
+        const char *name = pick_name(ui, index);
+        if (name != NULL && letter_key(name) == key) {
             return index;
         }
     }
     return -1;
 }
 
+/* The nearest key in use in the direction of step, or the same key at the end. */
+static int next_key(const uint32_t *used, int key, int step)
+{
+    for (int next = key + step; next > 0 && next < KEY_LIMIT; next += step) {
+        if (used[next / 32] >> (next % 32) & 1u) {
+            return next;
+        }
+    }
+    return key;
+}
+
 static void move_pick(App *app, int steps)
 {
     Ui *ui = &shared_ui;
     layout(app, ui, NULL);
-    int keys[PICK_KEYS];
-    int count = 0;
-    int current = 0;
-    for (int index = 0; index < ui->count && count < PICK_KEYS; index++) {
-        if (!names_item(&ui->items[index])) {
-            continue;
-        }
-        int key = letter_key(sorted_name(&ui->items[index]));
-        bool seen = false;
-        for (int known = 0; known < count; known++) {
-            seen = seen || keys[known] == key;
-        }
-        if (!seen) {
-            current = key == app->pick_key ? count : current;
-            keys[count++] = key;
+    uint32_t used[KEY_LIMIT / 32] = {0};
+    int count = pick_count(ui);
+    for (int index = 0; index < count; index++) {
+        const char *name = pick_name(ui, index);
+        if (name != NULL) {
+            int key = letter_key(name);
+            used[key / 32] |= 1u << (key % 32);
         }
     }
-    if (count == 0) {
+    int key = app->pick_key != 0 ? app->pick_key : next_key(used, 0, 1);
+    if (key == 0) {
         app->picking = false;
         return;
     }
-    int key = keys[clamp(current + steps, 0, count - 1)];
+    for (int step = steps < 0 ? -1 : 1; steps != 0; steps -= step) {
+        key = next_key(used, key, step);
+    }
     app->pick_key = (int16_t)key;
-    show_letter(app, key, sorted_name(&ui->items[first_with_key(ui, key)]));
+    show_letter(app, key, skip_article(pick_name(ui, first_with_key(ui, key))));
 }
 
-/* Jump to a letter works on the Albums and Artists lists of Home. */
+/* Letter search works on All songs and on the Albums and Artists lists of Home. */
 static bool can_pick(const App *app)
 {
-    return app->depth == 1 && app->views[0].kind == VIEW_HOME &&
-           (app->home_category == HOME_ALBUMS || app->home_category == HOME_ARTISTS);
+    return app->depth == 1 &&
+           (app->views[0].kind == VIEW_SONGS ||
+            (app->views[0].kind == VIEW_HOME &&
+             (app->home_category == HOME_ALBUMS || app->home_category == HOME_ARTISTS)));
 }
 
 int app_most_presses(const App *app)
@@ -1081,17 +1116,23 @@ static void open_picker(App *app)
     Item item;
     app->nav_focused = false;
     app->pick_key = 0;
-    if (focused_item(app, &item) && names_item(&item)) {
-        app->pick_key = (int16_t)letter_key(sorted_name(&item));
+    if (focused_item(app, &item) && item_name(&item) != NULL) {
+        app->pick_key = (int16_t)letter_key(item_name(&item));
     }
     app->picking = true;
     move_pick(app, 0);
 }
 
+/* Home lists are in name order, so they jump. All songs is in album order: it opens a page with the
+   songs of that letter. */
 static void finish_pick(App *app, bool jump)
 {
     app->picking = false;
     if (!jump) {
+        return;
+    }
+    if (app_view(app)->kind == VIEW_SONGS) {
+        push_view(app, VIEW_TRACKS, SOURCE_LETTER | app->pick_key << 4);
         return;
     }
     Ui *ui = &shared_ui;
