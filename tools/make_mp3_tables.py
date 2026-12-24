@@ -197,7 +197,6 @@ def main():
         array("uint8_t", "MP3_LINBITS[32]", LINBITS, 16),
         matrix("uint16_t", "MP3_LONG_BANDS[9][23]", LONG_BANDS),
         matrix("uint8_t", "MP3_SHORT_BANDS[9][14]", SHORT_BANDS),
-        array("uint32_t", "MP3_POW43[1024]", [round(n ** (4 / 3) * 65536) for n in range(1024)]),
         array("int32_t", "MP3_QUARTER[4]", [round(2 ** (n / 4) * (1 << 28)) for n in range(4)]),
         array("int32_t", "MP3_SYNTH_WINDOW[512]", synthesis_window(text)),
         matrix("int32_t", "MP3_DCT_EVEN[16][16]", even),

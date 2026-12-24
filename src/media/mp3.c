@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "aac_tables.h"
 #include "mp3_tables.h"
 
 enum {
@@ -491,7 +492,8 @@ static int32_t scale_line(int32_t value, int exponent)
         return 0;
     }
     uint32_t magnitude = value < 0 ? (uint32_t)-value : (uint32_t)value;
-    uint64_t power = magnitude < POW43_ENTRIES ? MP3_POW43[magnitude] : large_power(magnitude);
+    /* The AAC decoder's table holds the same powers with one more fraction bit. */
+    uint64_t power = magnitude < POW43_ENTRIES ? AAC_POW43[magnitude] >> 1 : large_power(magnitude);
     uint64_t scaled = power * (uint32_t)MP3_QUARTER[exponent & 3];
     int shift = 16 - (exponent >> 2);
     uint64_t result = shift >= 63 ? 0 : shift >= 0 ? scaled >> shift : UINT64_MAX;

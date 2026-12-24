@@ -7,7 +7,6 @@ extern const uint16_t MP3_HUFFMAN_START[34];
 extern const uint8_t MP3_LINBITS[32];
 extern const uint16_t MP3_LONG_BANDS[9][23];
 extern const uint8_t MP3_SHORT_BANDS[9][14];
-extern const uint32_t MP3_POW43[1024];
 extern const int32_t MP3_QUARTER[4];
 extern const int32_t MP3_SYNTH_WINDOW[512];
 extern const int32_t MP3_DCT_EVEN[16][16];

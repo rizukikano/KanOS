@@ -26,7 +26,8 @@ def compile_tool():
                     "-Werror", "-fsanitize=undefined", "-fno-sanitize-recover=all",
                     "-fno-sanitize-trap=all", "-o", str(TOOL), str(ROOT / "tests" / "mp3_tool.c"),
                     str(ROOT / "src" / "media" / "mp3.c"),
-                    str(ROOT / "src" / "media" / "mp3_tables.c")], check=True)
+                    str(ROOT / "src" / "media" / "mp3_tables.c"),
+                    str(ROOT / "src" / "media" / "aac_tables.c")], check=True)
 
 
 def music(seconds, rate, channels, seed=1, clicks=False, wide=False):
