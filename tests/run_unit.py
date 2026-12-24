@@ -12,6 +12,7 @@ BUILD = ROOT / "build" / "unit"
 SOURCES = {
     "test_queue": ["ui/queue.c"],
     "test_gesture": ["ui/gesture.c"],
+    "test_boot_animation": ["ui/boot_animation.c"],
     "test_format": ["ui/format.c"],
     "test_sd_protocol": ["fs/sd_protocol.c"],
     "test_pcm_ring": ["media/pcm_ring.c"],
