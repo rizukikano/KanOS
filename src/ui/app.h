@@ -36,6 +36,7 @@ typedef enum AppKey {
     APP_KEY_SELECT,
     APP_KEY_BACK,
     APP_KEY_HOME,
+    APP_KEY_SEARCH,
     APP_KEY_HOLD,
     APP_KEY_VOLUME,
     APP_KEY_VOLUME_HOLD
@@ -145,6 +146,9 @@ typedef struct App {
     int8_t unlock_steps;
     bool fast_spin;
     bool unlock_settling;
+    bool picking;
+    int16_t pick_key;
+    char letter[5];
     int16_t spin_clicks;
     uint32_t spin_started;
     uint32_t spin_at;
@@ -170,6 +174,8 @@ uint32_t app_scrub_target(const App *app);
 bool app_take_power_off(App *app);
 void app_set_playing(App *app, bool playing);
 void app_lock(App *app);
+/* How many quick OK presses mean something on the current screen. */
+int app_most_presses(const App *app);
 int app_unlock_progress(const App *app);
 void app_export(const App *app, SavedImage *image);
 void app_import(App *app, const SavedImage *image);

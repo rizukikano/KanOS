@@ -2,7 +2,7 @@
 
     ..\\toolchains\\.venv\\Scripts\\python.exe tools\\ui_preview.py
 
-Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), home (triple press), hold, vol:N, volhold:N
+Steps: w:N (wheel), spin:N (wheel, 30 ms apart), ok, back (double press), home (triple press), search (four presses), picking:N (letter box open), presses:N (most quick presses that count here), hold, vol:N, volhold:N
 (volume key held), lock, usb:1 / usb:0 (cable in / out), panel:DAC,STAGE,RATE,BITS,VOLUME (the page of
 a running USB mode, STAGE from UsbStage), boot:STEP,STATUS (the start-up page), ani:FRAMES,FILE (a start-up animation file up to that frame), t:MS (wait), shot:NAME. volume:N, row:N,
 position:S, depth:N, request:N, category:N, tab:N and bar:N fail unless the volume, the highlighted row, the
@@ -36,7 +36,8 @@ SCENARIOS = [
     ["back", "back", "ok", "shot:14_genre"],
     ["home", "w:1", "ok", "shot:15_all_songs"],
     ["home", "w:2", "ok", "shot:16_playlists", "ok", "shot:17_playlist"],
-    ["w:3", "home", "shot:18_back_to_top", "home", "shot:19_nav_focus"],
+    ["w:3", "home", "bar:1", "row:3", "shot:18_bar_from_list", "home", "bar:0", "row:3"],
+    ["home", "shot:19_nav_focus"],
     ["ok", "ok", "hold", "t:20000", "shot:20_player", "back", "shot:21_player_menu", "w:2", "ok", "shot:22_menu_repeat", "hold", "shot:58_back_to_player"],
     ["w:1", "ok", "ok", "hold", "shot:63_player_mp3", "ok", "shot:64_player_paused"],
     ["ok", "ok", "hold", "back", "ok", "shot:23_liked_toast", "hold", "shot:65_player_liked"],
@@ -99,10 +100,14 @@ SCENARIOS += [
     ["w:3", "back", "category:1", "row:0", "shot:108_double_next", "back", "back", "back", "category:4", "back",
      "category:0", "depth:1", "bar:0"],
     ["ok", "ok", "hold", "depth:3", "home", "depth:1", "row:0", "bar:0", "home", "bar:1", "home", "bar:0",
-     "w:2", "home", "row:0", "bar:0", "home", "w:1", "ok", "tab:1", "back", "bar:1", "back", "bar:0", "home",
+     "w:2", "home", "row:2", "bar:1", "w:1", "ok", "tab:1", "back", "bar:1", "back", "bar:0", "home",
      "tab:0", "bar:0"],
     ["ok", "ok", "back", "row:0", "hold", "depth:2", "home", "back", "back", "back", "category:3", "home", "hold", "bar:0", "depth:2"],
     ["ok", "row:2", "w:-2", "row:0", "shot:109_shuffle_button", "ok", "hold", "depth:3"],
+    ["search", "picking:1", "shot:45_picker", "w:3", "shot:112_picker_moved", "ok", "picking:0", "depth:1"],
+    ["back", "search", "picking:1", "w:2", "back", "picking:0", "row:0", "category:1"],
+    ["search", "home", "picking:0", "home", "back", "back", "category:2", "search", "picking:0"],
+    ["presses:4", "back", "presses:4", "back", "presses:3", "w:1", "ok", "presses:3", "lock", "presses:2"],
     ["boot:0,", "shot:100_boot_blank", "boot:4,", "shot:101_boot_early", "boot:9,", "shot:102_boot_middle",
      "boot:16,Loading music...", "shot:103_boot_loading", "boot:16,Found 1024 songs", "shot:104_boot_found",
      "boot:16,Library file not found (kanofw.lib)", "shot:105_boot_problem"],

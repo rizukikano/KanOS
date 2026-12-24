@@ -8,6 +8,7 @@ typedef enum Gesture {
     GESTURE_TAP,
     GESTURE_DOUBLE,
     GESTURE_TRIPLE,
+    GESTURE_QUAD,
     GESTURE_HOLD
 } Gesture;
 
@@ -47,6 +48,6 @@ typedef enum VolumeKey {
     VOLUME_KEY_HOLD
 } VolumeKey;
 
-Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, bool triples);
+Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, int most);
 int repeat_button_update(RepeatButton *button, bool raw_down, uint32_t now_ms);
 VolumeKey volume_key_update(RepeatButton *button, bool raw_down, uint32_t now_ms, bool holds);

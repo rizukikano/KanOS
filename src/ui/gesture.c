@@ -17,28 +17,31 @@ static Gesture report(ButtonGesture *button, Gesture gesture)
     return gesture;
 }
 
-static Gesture on_press(ButtonGesture *button, uint32_t now_ms, bool triples)
+static Gesture on_press(ButtonGesture *button, uint32_t now_ms, int most)
 {
-    if (button->reported || now_ms - button->released_at > GESTURE_DOUBLE_MS) {
+    bool quick = now_ms - button->released_at <= GESTURE_DOUBLE_MS;
+    button->down = true;
+    button->pressed_at = now_ms;
+    /* Presses that run on after a triple are part of it. */
+    if (quick && button->reported && button->presses >= 3) {
+        return GESTURE_NONE;
+    }
+    if (button->reported || !quick) {
         button->presses = 0;
     }
-    button->down = true;
     button->reported = false;
-    button->pressed_at = now_ms;
     button->presses++;
-    if (button->presses == 3) {
-        return report(button, GESTURE_TRIPLE);
-    }
-    return button->presses == 2 && !triples ? report(button, GESTURE_DOUBLE) : GESTURE_NONE;
+    /* GESTURE_TAP to GESTURE_QUAD equal their press counts. */
+    return button->presses >= most ? report(button, (Gesture)button->presses) : GESTURE_NONE;
 }
 
-/* triples: a double press is reported only once a third press can no longer follow. Without triples
-   it is reported at the second press. */
-Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, bool triples)
+/* most: the highest press count that means something here: 2, 3 or 4. That many presses are reported
+   at once; fewer are reported only once no further press can follow. */
+Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, int most)
 {
     bool down = debounce(&button->debounce, raw_down, now_ms);
     if (down && !button->down) {
-        return on_press(button, now_ms, triples);
+        return on_press(button, now_ms, most);
     }
     if (!down && button->down) {
         button->down = false;
@@ -53,7 +56,7 @@ Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now
         return held ? report(button, GESTURE_HOLD) : GESTURE_NONE;
     }
     if (now_ms - button->released_at > GESTURE_DOUBLE_MS) {
-        return report(button, button->presses == 1 ? GESTURE_TAP : GESTURE_DOUBLE);
+        return report(button, (Gesture)button->presses);
     }
     return GESTURE_NONE;
 }
