@@ -6,16 +6,16 @@
 
 [**Download 1.1-beta**](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) · [Install](#install) · [Full guide](docs/GUIDE.md)
 
-<img src="assets/screenshots/home.png" width="200" alt="Home screen with the album list">
-<img src="assets/screenshots/now-playing.png" width="200" alt="Now Playing screen with cover and seek bar">
-<img src="assets/screenshots/lock.png" width="200" alt="Lock screen with full-width cover">
-<img src="assets/screenshots/equalizer.png" width="200" alt="Equalizer with frequency, gain and Q per band">
+<img src="assets/screenshots/home.png" width="180" alt="Home screen with the album list">
+<img src="assets/screenshots/now-playing.png" width="180" alt="Now Playing screen with cover and seek bar">
+<img src="assets/screenshots/lock.png" width="180" alt="Lock screen with full-width cover">
+<img src="assets/screenshots/equalizer.png" width="180" alt="Equalizer with frequency, gain and Q per band">
 
 </div>
 
 ## What you get
 
-| | What you can do |
+| Feature | Details |
 |---|---|
 | **Listen** | Gapless FLAC up to 24-bit / 192 kHz, plus WAV, Apple Lossless, AAC and MP3 |
 | **Keep it all** | Up to 5,000 songs with cover art, playlists and favorites. Japanese, Chinese and Korean titles too |
@@ -34,8 +34,6 @@ Formerly kanofw. File names keep the old name, so your settings survive updates.
 Download `kanofw-1.1-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.1-beta) and unzip it.
 
 ### From Fosi's firmware, without a driver
-
-Start here.
 
 1. Connect the player by USB, with the SD card in it. Two drives appear: **DAP Sys** and the SD card.
 2. Copy `kanofw.img` to **DAP Sys** and rename it to `RKNANOFW.IMG`.
