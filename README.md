@@ -12,7 +12,7 @@ Every line in `src/` is written for this project. Nothing is copied from Fosi's 
 
 | Lock screen | Settings | Equalizer |
 |---|---|---|
-| <img src="assets/screenshots/lock.png" width="240" alt="Lock screen: full-width cover, Scroll to unlock, title and seek bar"> | <img src="assets/screenshots/settings.png" width="240" alt="Settings: Brightness, Equalizer, Bluetooth, USB file transfer"> | <img src="assets/screenshots/equalizer.png" width="240" alt="Equalizer: bands with frequency, gain and Q"> |
+| <img src="assets/screenshots/lock.png" width="240" alt="Lock screen: full-width cover, Scroll to unlock, title and seek bar"> | <img src="assets/screenshots/settings.png" width="240" alt="Settings: Sound, Connections, Display and controls, Power, System"> | <img src="assets/screenshots/equalizer.png" width="240" alt="Equalizer: bands with frequency, gain and Q"> |
 
 Screens are rendered on a PC from the firmware's own UI code with a sample library (`python tools\ui_preview.py`).
 
@@ -103,7 +103,7 @@ loaded there is nothing to skip, and holding a volume key changes the volume con
 
 ### Wheel speed
 
-One row per two wheel clicks. Settings → **Wheel speed** changes that: Normal (two clicks), Slow
+One row per two wheel clicks. Settings → Display and controls → **Wheel speed** changes that: Normal (two clicks), Slow
 (three) or Fast (one). A fast spin (10 rows at 12 per second or more) moves a page of 6 rows per
 step; pause to return to single rows.
 
@@ -194,9 +194,9 @@ to `kanofw.lib`; later starts load that file instead. The bottom of Settings sho
 
 **Updating from the SD card** (V239 or later on the player, no driver or recovery mode needed):
 
-1. Settings → **USB file transfer**, then copy `kanofw.img` from the new zip to the top folder of the
+1. Settings → Connections → **USB file transfer**, then copy `kanofw.img` from the new zip to the top folder of the
    card. If the release notes name other card files, copy those too. Eject the drive.
-2. Settings → **Update from SD card**. The player checks the file and shows its version. Hold OK to
+2. Settings → System → **Update from SD card**. The player checks the file and shows its version. Hold OK to
    install, VOL- to cancel.
 3. Don't turn the player off while it installs. It turns itself off at the end; press Power to start it.
    If it stays black, unplug USB, press the **reset** pinhole, then Power.
@@ -207,7 +207,7 @@ The same row also installs Fosi's `DP3_V137.img` when it is renamed to `kanofw.i
 
 **Updating with the installer** is the same steps with the new zip. Copy keeps `kanofw.sav` (settings, likes, resume
 point) and `kanofw.lib` already on the card and replaces only the files that changed. The player
-itself can stand in for a card reader: Settings → **USB file transfer**, then pick its drive.
+itself can stand in for a card reader: Settings → Connections → **USB file transfer**, then pick its drive.
 
 If the window says the player is plugged in but has no driver, step 2 is missing.
 Without a window: `python flasher.py --card E:\ --cli kanofw.img`. The flasher only accepts
@@ -228,7 +228,7 @@ next to your music:
 ### Back to stock
 
 **From the SD card** (V239 or later, not yet tried on a player): copy Fosi's `DP3_V137.img` (in the
-restore tool below) to the top folder of the card as `kanofw.img`, then Settings → **Update from SD
+restore tool below) to the top folder of the card as `kanofw.img`, then Settings → System → **Update from SD
 card**. It asks `Install other firmware?`; hold OK.
 
 **Over USB:**
@@ -307,7 +307,7 @@ Initialised mutable globals are not allowed: there is no `.data` copy at startup
 
 ## Battery display
 
-Settings → **Battery display** (tap to cycle): Icon and % (default), Icon only, Percent only or Hidden. Percent only shows the number in green while charging and in red at 15% or less. The choice is saved in `kanofw.sav` and applies to every screen, including the lock screen. The Bluetooth symbol stays visible when the battery is hidden.
+Settings → Display and controls → **Battery display** (tap to cycle): Icon and % (default), Icon only, Percent only or Hidden. Percent only shows the number in green while charging and in red at 15% or less. The choice is saved in `kanofw.sav` and applies to every screen, including the lock screen. The Bluetooth symbol stays visible when the battery is hidden.
 
 ## Lock screen
 
@@ -319,18 +319,28 @@ move the list. The keys are listed under [Controls](#lock-screen-and-screen-off)
 
 ## Settings screen
 
-The **Settings** tab, fourth in the bottom bar. Brightness: tap the row, turn the wheel (10
+The **Settings** tab, fourth in the bottom bar, opens five pages. An OK double press goes back.
+
+| Page | Rows |
+|---|---|
+| Sound | Equalizer, Volume levelling, Headphone gain |
+| Connections | Bluetooth, USB file transfer, USB DAC |
+| Display and controls | Brightness, Accent colour, Battery display, Open on, Wheel speed |
+| Power | Screen off after, Sleep timer, Turn off when idle, Pause on unplug, battery state |
+| System | Rescan SD card, Update from SD card, Diagnostics and stopwatch, library counts, version |
+
+Brightness: tap the row, turn the wheel (10
 levels, PWM on the backlight pin), tap or double-press OK to finish. Equalizer: a 10-band parametric EQ (low shelf, eight peaks, high shelf; by default 31 Hz to 16 kHz an octave apart). On a band, each tap moves to frequency (20 Hz to 20 kHz in third-octave steps), gain (-12 to +12 dB) and Q (0.5 to 4.0); the wheel changes the highlighted value. **Preamp** (0 to -12 dB, tap then turn the wheel) lowers the level before the bands. While any band has a non-zero gain, the level also drops by the largest boost plus half of the other boosts, and by at least 3 dB, so that boosts do not clip; a flat EQ leaves the sound untouched. Each active band costs some CPU (about 3.5% at 44.1 kHz and 8% at 96 kHz), so many active bands on a 96 kHz song can make it stutter. Settings and presets saved by the 5-band EQ load into bands 1-4 and 10. Liked albums: on an album page the "Add to favorites" row adds or removes the album; liked albums are listed under Home → Favorites and saved with the liked songs. Accent colour: tap the row to step through Red, Orange, Green, Teal, Blue, Purple and Pink; it is saved. Battery level, voltage and
-charging state are shown there and as a small gauge in the top-right corner of the main screens.
+charging state are shown on the Power page and as a small gauge in the top-right corner of the main screens.
 The battery percentage comes from the voltage (averaged over 32 readings), so it moves a little
-under load. Below the last row, keep turning the wheel to scroll on to the Battery, Library (songs,
-albums, artists, name memory left) and About (firmware version) sections.
+under load. On the Power and System pages, keep turning the wheel below the last row to scroll on to
+the Battery, Library (songs, albums, artists, name memory left) and About (firmware version) sections.
 **Rescan SD card** reads the card again ([Saved library](#saved-library)), and **Update from SD card**
 installs a new firmware image ([Install](#install)).
 
 ## Bluetooth
 
-Settings → **Bluetooth**. Turn it on, choose **Search for devices**, put the headphones in pairing
+Settings → Connections → **Bluetooth**. Turn it on, choose **Search for devices**, put the headphones in pairing
 mode and pick them in the list. Paired devices are saved (up to 6, in `kanofw.sav`) and the player
 reconnects to them after power-on while Bluetooth is on. While connected, music goes to the headphones
 (the player's own DAC is switched out); the volume keys then work digitally, so the headphones'
@@ -362,7 +372,7 @@ library..." while the card is read again afterwards.
 
 ## USB DAC
 
-Settings → **USB DAC** (plug the cable in first). The computer or phone sees a "DAP Neo" sound card
+Settings → Connections → **USB DAC** (plug the cable in first). The computer or phone sees a "DAP Neo" sound card
 (USB Audio Class 1, no driver needed) and its sound plays through the player, wired or over
 Bluetooth, with the player's EQ. Formats: 16 or 24-bit at 44.1 or 48 kHz; pick one in the computer's
 sound settings. The volume keys set the player's volume; hold OK for one second or unplug to finish.
@@ -372,7 +382,7 @@ sample is dropped or repeated to stay in step. Music on the card can't play whil
 
 ## Volume levelling (ReplayGain)
 
-Settings → **Volume levelling**: Off, Track or Album. The player reads the `REPLAYGAIN_TRACK_GAIN`
+Settings → Sound → **Volume levelling**: Off, Track or Album. The player reads the `REPLAYGAIN_TRACK_GAIN`
 and `REPLAYGAIN_ALBUM_GAIN` tags (FLAC and Ogg-style comments, ID3 `TXXX`, MP4 `----` atoms) and
 scales each song by that many decibels before the EQ. Track mode uses the track value, Album mode the
 album value; each falls back to the other when only one is present, and songs without tags play
@@ -381,13 +391,13 @@ clip; cuts go down to -24 dB.
 
 ## Headphone gain
 
-Settings → **Headphone gain**: Low (the default) or High. High drives the headphone amplifier harder
+Settings → Sound → **Headphone gain**: Low (the default) or High. High drives the headphone amplifier harder
 for headphones that need more power; it takes effect at once, also during playback. Turn the volume
 down before switching to High. The Neo has one headphone output, so there is no output setting.
 
 ## Diagnostics and stopwatch
 
-Settings → **Diagnostics and stopwatch**. The stopwatch starts and stops with a tap on its top row
+Settings → System → **Diagnostics and stopwatch**. The stopwatch starts and stops with a tap on its top row
 and resets with the row under it. Below it: uptime, battery voltage, name memory left, firmware
 version and the state of the second-core decoder (ready, file missing, wrong version, stopped
 answering), then the audio path: output format, decode load (time spent decoding as a share of the
@@ -458,7 +468,7 @@ file every start scans, and titles share the 64 KB with the other names, so a la
 short ("Library full: first N songs"). Only the sectors that already belong to the file are
 written. The file is checked when read; a damaged or half-written one is ignored.
 
-Settings → **Rescan SD card** reads the card again, ignoring the saved library, and writes a new
+Settings → System → **Rescan SD card** reads the card again, ignoring the saved library, and writes a new
 one. Use it when a change was not noticed, for example a song whose tags you edited without changing
 its size or date. Playback stops, the screen shows "Loading music..." until the scan is done (a few
 seconds for a small library, longer for thousands of songs), and the player opens on its start
