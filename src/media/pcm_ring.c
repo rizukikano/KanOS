@@ -10,10 +10,11 @@ void pcm_ring_init(PcmRing *ring, uint32_t *words, uint32_t frames)
 
 static void clear_frames(PcmRing *ring, uint32_t first, uint32_t count)
 {
-    for (uint32_t offset = 0; offset < count; offset++) {
-        uint32_t frame = (first + offset) % ring->frames;
+    uint32_t frame = first;
+    for (; count > 0; count--) {
         ring->words[frame * 2] = 0;
         ring->words[frame * 2 + 1] = 0;
+        frame = frame + 1 == ring->frames ? 0 : frame + 1;
     }
 }
 
@@ -59,11 +60,13 @@ uint32_t pcm_ring_write(PcmRing *ring, const int32_t *left, const int32_t *right
 {
     uint32_t room = pcm_ring_free(ring);
     count = count < room ? count : room;
+    uint32_t frame = ring->write;
     for (uint32_t index = 0; index < count; index++) {
-        ring->words[ring->write * 2] = (uint32_t)left[index] << shift;
-        ring->words[ring->write * 2 + 1] = (uint32_t)right[index] << shift;
-        ring->write = (ring->write + 1) % ring->frames;
+        ring->words[frame * 2] = (uint32_t)left[index] << shift;
+        ring->words[frame * 2 + 1] = (uint32_t)right[index] << shift;
+        frame = frame + 1 == ring->frames ? 0 : frame + 1;
     }
+    ring->write = frame;
     ring->queued += count;
     ring->written_total += count;
     return count;
