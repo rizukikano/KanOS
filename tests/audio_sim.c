@@ -73,6 +73,11 @@ void audio_output(uint32_t *rate, uint32_t *bits)
     *bits = 16;
 }
 
+bool audio_is_flac(void)
+{
+    return false;
+}
+
 void audio_stats(AudioStats *stats)
 {
     *stats = (AudioStats){2, 0, 14, "draw", 37, 9, 200, 44100, 16, true};

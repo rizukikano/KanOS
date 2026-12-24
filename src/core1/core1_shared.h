@@ -10,14 +10,23 @@
 #define CORE1_CONTROL_BASE 0x0105FF00u
 #define CORE1_DECODER_MAGIC 0x31464B4Bu
 #define CORE1_PROTOCOL 3u
-#define CORE1_MAX_RATE 48000u
+#define CORE1_SOFTWARE_MAX_RATE 48000u
 #define CORE1_VECTOR_MAGIC 7u
 #define CORE1_VECTOR_PROTOCOL 8u
+#define CORE1_FRAMES_KEY 0x46724D34u
 
 enum {
     CORE1_OPEN = 1,
     CORE1_SEEK = 2,
     CORE1_BLOCK = 3
+};
+
+/* Whether the FLAC predictor passed its test. Core 1 fills it in, and it outlives core 1 restarts.
+   Decoders older than V253 leave it at 0. */
+enum {
+    CORE1_LPC_UNTESTED = 0,
+    CORE1_LPC_WORKS = 1,
+    CORE1_LPC_FAILED = 2
 };
 
 typedef struct Core1Control {
@@ -42,4 +51,11 @@ typedef struct Core1Control {
     uint32_t read_posted;
     uint32_t read_finished;
     uint32_t read_ok;
+    uint32_t lpc;
+    /* From V255. FLAC inside another file: frames_key is CORE1_FRAMES_KEY, the stream info is at
+       info_offset, the frames run from frames_offset to the size given with CORE1_OPEN. */
+    uint32_t frames_key;
+    uint32_t info_offset;
+    uint32_t frames_offset;
+    uint32_t max_block;
 } Core1Control;

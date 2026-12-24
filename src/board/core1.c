@@ -58,12 +58,13 @@ void core1_load(Fat *fat, bool room)
         status = CORE1_WRONG_FILE;
         return;
     }
+    control->lpc = CORE1_LPC_UNTESTED;
     REG(EXTRA_RAM_BASE) = image[0];
     REG(EXTRA_RAM_BASE + 4u) = image[1];
     status = CORE1_LOADED;
 }
 
-bool core1_start(void)
+bool core1_start(uint32_t info_offset, uint32_t frames_offset)
 {
     if (status != CORE1_LOADED) {
         return false;
@@ -74,6 +75,10 @@ bool core1_start(void)
     control->finished = 0;
     control->read_posted = 0;
     control->read_finished = 0;
+    control->frames_key = frames_offset != 0 ? CORE1_FRAMES_KEY : 0;
+    control->info_offset = info_offset;
+    control->frames_offset = frames_offset;
+    control->max_block = 0;
     barrier();
     REG(CORE1_RESET_CONTROL) = CORE1_RUN;
     uint32_t start = millis();
@@ -147,5 +152,8 @@ const char *device_core1_status(void)
     static const char *const TEXT[] = {"Not loaded", "FLAC decoder ready", "No kanofw.c1 on card",
                                        "kanofw.c1 is for another version", "No room",
                                        "Stopped answering"};
+    if (status == CORE1_LOADED && control->lpc != CORE1_LPC_UNTESTED) {
+        return control->lpc == CORE1_LPC_WORKS ? "FLAC hardware ready" : "FLAC hardware failed";
+    }
     return TEXT[status];
 }

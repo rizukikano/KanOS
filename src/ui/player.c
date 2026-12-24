@@ -28,6 +28,9 @@ static void format_info(const App *app, int track, char *text, size_t capacity)
     audio_output(&rate, &bits);
     bool lossy = info.format != 3 && info.kbps < LOSSY_LIMIT_KBPS;
     const char *name = info.format == 4 ? (lossy ? "AAC" : "ALAC") : NAMES[info.format < 5 ? info.format : 0];
+    if (!lossy && rate != 0 && audio_is_flac()) {
+        name = NAMES[1];
+    }
     if (lossy || rate == 0 || !app->player.playing) {
         text_format(text, capacity, lossy ? "%s %uk" : "%s", name, (unsigned)info.kbps);
     } else if (rate % 1000 == 0) {

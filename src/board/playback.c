@@ -25,9 +25,13 @@
 
 enum {
     RING_BLOCKS = 8,
+    /* A song with FLAC blocks above BLOCK_FRAMES plays from a shorter ring: its block buffers take
+       the ring's last two DMA blocks and the normal buffers behind them. */
+    BIG_RING_BLOCKS = 6,
+    BLOCK_FRAMES = 4608,
+    BIG_BLOCK_FRAMES = FLAC_MAX_BLOCK,
     BLOCK_WORDS = 4088,
     RING_WORDS = RING_BLOCKS * BLOCK_WORDS,
-    RING_FRAMES = RING_WORDS / 2,
     WORDS_PER_FRAME = 2,
     VOLUME_LEVEL_NUMERATOR = 3,
     VOLUME_LEVEL_DENOMINATOR = 2,
@@ -49,10 +53,9 @@ typedef struct AlacStream {
     uint32_t next_packet;
 } AlacStream;
 
-typedef struct PlaybackMemory {
-    int32_t left[FLAC_MAX_BLOCK];
-    int32_t right[FLAC_MAX_BLOCK];
-} PlaybackMemory;
+_Static_assert(((RING_BLOCKS - BIG_RING_BLOCKS) * BLOCK_WORDS + 2 * BLOCK_FRAMES) >=
+                   2 * BIG_BLOCK_FRAMES,
+               "two big blocks must fit behind the short ring");
 
 typedef union Streams {
     Mp3Stream mp3;
@@ -67,8 +70,17 @@ static Streams streams;
 static uint32_t *ring_storage;
 static DmaItem items[RING_BLOCKS];
 static PcmRing ring;
-static PlaybackMemory *memory;
+static int32_t *block_area;
+static int32_t *block_left;
+static int32_t *block_right;
+static int block_frames;
+static uint32_t ring_blocks;
+static bool big_blocks;
 static ByteSource source;
+static ByteSource flac_source;
+static uint32_t flac_info_offset;
+static uint32_t flac_frames_offset;
+static uint32_t audio_end;
 static FatEntry file;
 static bool output_up;
 static uint32_t output_rate;
@@ -123,7 +135,25 @@ static uint8_t applied_volume;
 
 uint32_t playback_memory_needed(void)
 {
-    return sizeof(PlaybackMemory);
+    return 2 * BLOCK_FRAMES * sizeof(int32_t);
+}
+
+static void set_layout(bool big)
+{
+    ring_blocks = big ? BIG_RING_BLOCKS : RING_BLOCKS;
+    block_frames = big ? BIG_BLOCK_FRAMES : BLOCK_FRAMES;
+    block_left = big ? (int32_t *)ring_storage + BIG_RING_BLOCKS * BLOCK_WORDS : block_area;
+    block_right = block_left + block_frames;
+}
+
+static bool big_layout(void)
+{
+    return ring_blocks == BIG_RING_BLOCKS;
+}
+
+static uint32_t ring_frames(void)
+{
+    return ring_blocks * BLOCK_WORDS / WORDS_PER_FRAME;
 }
 
 uint32_t playback_ring_bytes(void)
@@ -138,7 +168,8 @@ void playback_set_ring(void *area, uint32_t bytes)
 
 void playback_set_memory(void *area, uint32_t bytes)
 {
-    memory = bytes >= sizeof(PlaybackMemory) ? area : NULL;
+    block_area = bytes >= playback_memory_needed() ? area : NULL;
+    set_layout(false);
     target_volume = DAC_MUTED;
     applied_volume = DAC_MUTED;
 }
@@ -147,7 +178,7 @@ static uint32_t read_frame(void)
 {
     uint32_t address = dmac_source();
     uint32_t base = (uint32_t)(uintptr_t)ring_storage;
-    if (address < base || address >= base + RING_WORDS * sizeof(uint32_t)) {
+    if (address < base || address >= base + ring_blocks * BLOCK_WORDS * sizeof(uint32_t)) {
         return 0;
     }
     return (address - base) / (WORDS_PER_FRAME * 4);
@@ -164,11 +195,11 @@ static bool file_read(void *context, uint32_t offset, void *buffer, uint32_t len
 
 static void build_dma_items(void)
 {
-    for (uint32_t index = 0; index < RING_BLOCKS; index++) {
+    for (uint32_t index = 0; index < ring_blocks; index++) {
         items[index] = (DmaItem){
             .source = (uint32_t)(uintptr_t)ring_storage + index * BLOCK_WORDS * 4,
             .destination = I2S_TXDR_ADDRESS,
-            .next = (uint32_t)(uintptr_t)&items[(index + 1) % RING_BLOCKS],
+            .next = (uint32_t)(uintptr_t)&items[(index + 1) % ring_blocks],
             .control_low = DMA_CONTROL_LOW_LOOPED,
             .control_high = BLOCK_WORDS,
             .unused = 0,
@@ -184,21 +215,29 @@ static void apply_gain(int32_t *left, int32_t *right, int count, uint32_t gain)
     }
 }
 
+static bool open_flac_here(void)
+{
+    FlacStream *flac = &fast_stream.flac;
+    return flac_frames_offset != 0
+               ? flac_open_frames(flac, &flac_source, flac_info_offset, flac_frames_offset)
+               : flac_open(flac, &flac_source);
+}
+
 static int fall_back_to_core0(uint32_t resume)
 {
     on_core1 = false;
     core1_waiting = false;
-    if (!flac_open(&fast_stream.flac, &source)) {
+    if (!open_flac_here()) {
         return FLAC_ERROR;
     }
     flac_seek_bytes(&fast_stream.flac, resume);
-    return flac_read_block(&fast_stream.flac, memory->left, memory->right, FLAC_MAX_BLOCK);
+    return flac_read_block(&fast_stream.flac, block_left, block_right, block_frames);
 }
 
 static int read_core1_block(void)
 {
     if (!core1_waiting) {
-        core1_post(CORE1_BLOCK, 0, memory->left, memory->right, FLAC_MAX_BLOCK);
+        core1_post(CORE1_BLOCK, 0, block_left, block_right, block_frames);
         core1_waiting = true;
         core1_posted_us = micros();
     }
@@ -218,16 +257,16 @@ static int read_core1_block(void)
 static int read_block(void)
 {
     if (format == MEDIA_MP3) {
-        return mp3_read_block(&streams.mp3, memory->left, memory->right, FLAC_MAX_BLOCK);
+        return mp3_read_block(&streams.mp3, block_left, block_right, block_frames);
     }
     if (format == MEDIA_FLAC && on_core1) {
         return read_core1_block();
     }
     if (format == MEDIA_FLAC) {
-        return flac_read_block(&fast_stream.flac, memory->left, memory->right, FLAC_MAX_BLOCK);
+        return flac_read_block(&fast_stream.flac, block_left, block_right, block_frames);
     }
     if (format == MEDIA_M4A && !lossless_m4a) {
-        return aac_read_block(&streams.aac, memory->left, memory->right, FLAC_MAX_BLOCK);
+        return aac_read_block(&streams.aac, block_left, block_right, block_frames);
     }
     if (format == MEDIA_M4A) {
         AlacStream *alac = &streams.alac;
@@ -237,14 +276,14 @@ static int read_block(void)
             return 0;
         }
         alac->next_packet++;
-        return alac_decode_packet(&fast_stream.alac, offset, size, memory->left, memory->right,
-                                  FLAC_MAX_BLOCK);
+        return alac_decode_packet(&fast_stream.alac, offset, size, block_left, block_right,
+                                  block_frames);
     }
-    int count = wav_read_block(&streams.wav, memory->left, memory->right, FLAC_MAX_BLOCK);
+    int count = wav_read_block(&streams.wav, block_left, block_right, block_frames);
     int extra = streams.wav.bits - track_bits;
     for (int index = 0; extra > 0 && index < count; index++) {
-        memory->left[index] >>= extra;
-        memory->right[index] >>= extra;
+        block_left[index] >>= extra;
+        block_right[index] >>= extra;
     }
     return count;
 }
@@ -273,19 +312,19 @@ static bool decode_into_ring(void)
             return false;
         }
         if (replay_factor != 0 && replay_factor != REPLAY_UNITY) {
-            apply_replay(memory->left, memory->right, count);
+            apply_replay(block_left, block_right, count);
         }
-        eq_process(&eq, memory->left, memory->right, count, track_bits);
+        eq_process(&eq, block_left, block_right, count, track_bits);
         if (bluetooth_active) {
-            apply_gain(memory->left, memory->right, count, bluetooth_gain);
+            apply_gain(block_left, block_right, count, bluetooth_gain);
         }
         pending_offset = 0;
         pending_count = count;
         decode_us += micros() - started;
         decoded_frames += (uint32_t)count;
     }
-    uint32_t wrote = pcm_ring_write(&ring, memory->left + pending_offset,
-                                    memory->right + pending_offset, (uint32_t)pending_count, shift);
+    uint32_t wrote = pcm_ring_write(&ring, block_left + pending_offset,
+                                    block_right + pending_offset, (uint32_t)pending_count, shift);
     pending_offset += (int)wrote;
     pending_count -= (int)wrote;
     return true;
@@ -347,7 +386,7 @@ void playback_service(void)
     if (i2s_take_underrun() && audible) {
         fifo_dropouts++;
     }
-    if (!playing || paused || memory == NULL) {
+    if (!playing || paused || block_area == NULL) {
         return;
     }
     while (!decoding_done && pcm_ring_free(&ring) >= (pending_count > 0 ? 1u : REFILL_FRAMES) &&
@@ -390,7 +429,7 @@ static void close_output(void)
 
 static void prefill(void)
 {
-    uint32_t wanted = RING_FRAMES * PREFILL_PERCENT / 100;
+    uint32_t wanted = ring_frames() * PREFILL_PERCENT / 100;
     while (!decoding_done && ring.queued < wanted) {
         decode_into_ring();
     }
@@ -404,10 +443,10 @@ static bool open_output(uint32_t rate)
     dac_set_gain(high_gain);
     output_up = true;
     output_rate = rate;
-    pcm_ring_init(&ring, ring_storage, RING_FRAMES);
+    pcm_ring_init(&ring, ring_storage, ring_frames());
     prefill();
     build_dma_items();
-    if (!dmac_present() || !dmac_start_ring(items, RING_BLOCKS)) {
+    if (!dmac_present() || !dmac_start_ring(items, ring_blocks)) {
         close_output();
         return false;
     }
@@ -418,10 +457,66 @@ static bool open_output(uint32_t rate)
     return true;
 }
 
-static bool open_m4a(uint32_t *rate)
+/* info_offset and frames_offset are 0 for a .flac file; end is where the FLAC data stops. */
+static bool open_flac(uint32_t *rate, uint32_t info_offset, uint32_t frames_offset, uint32_t end)
+{
+    int32_t opened = 0;
+    flac_info_offset = info_offset;
+    flac_frames_offset = frames_offset;
+    flac_source = (ByteSource){file_read, NULL, end};
+    audio_end = end;
+    on_core1 = core1_start(info_offset, frames_offset) &&
+               core1_call(CORE1_OPEN, end, &source, &opened) && opened > 0 &&
+               (core1_control()->sample_rate <= CORE1_SOFTWARE_MAX_RATE ||
+                core1_control()->lpc == CORE1_LPC_WORKS);
+    uint64_t total;
+    uint32_t largest;
+    if (on_core1) {
+        const volatile Core1Control *info = core1_control();
+        *rate = info->sample_rate;
+        track_bits = (uint8_t)info->bits;
+        audio_offset = info->audio_offset;
+        total = (uint64_t)info->total_high << 32 | info->total_low;
+        largest = info->max_block;
+    } else {
+        core1_stop();
+        FlacStream *flac = &fast_stream.flac;
+        if (!open_flac_here() || flac->channels > 2) {
+            return false;
+        }
+        *rate = flac->sample_rate;
+        track_bits = flac->bits;
+        audio_offset = flac->audio_offset;
+        total = flac->total_samples;
+        largest = flac->max_block;
+    }
+    big_blocks = largest > BLOCK_FRAMES;
+    shift = 32 - track_bits;
+    duration_ms = (uint32_t)(total * 1000 / *rate);
+    return !big_blocks || (uint32_t *)block_area == ring_storage + RING_WORDS;
+}
+
+static bool open_m4a(uint32_t *rate, MediaFormat *kind)
 {
     AlacStream *alac = &streams.alac;
-    lossless_m4a = mp4_open(&alac->track, &source) && alac->track.codec == MP4_CODEC_ALAC;
+    bool found = mp4_open(&alac->track, &source);
+    if (found && alac->track.codec == MP4_CODEC_FLAC) {
+        uint32_t first = alac->track.frames_offset;
+        uint32_t last = file.size;
+        uint32_t size = 0;
+        uint32_t length = mp4_duration_ms(&alac->track);
+        if (first == 0 && (!mp4_sample(&alac->track, 0, &first, &size) ||
+                           !mp4_sample(&alac->track, alac->track.sample_count - 1, &last, &size))) {
+            return false;
+        }
+        if (!open_flac(rate, alac->track.info_offset, first, last + size)) {
+            return false;
+        }
+        *kind = MEDIA_FLAC;
+        duration_ms = duration_ms != 0 ? duration_ms : length;
+        return true;
+    }
+    lossless_m4a = found && alac->track.codec == MP4_CODEC_ALAC;
     audio_offset = 0;
     if (lossless_m4a) {
         if (!alac_configure(&fast_stream.alac, &source, alac->track.config,
@@ -457,34 +552,6 @@ static uint32_t seek_m4a(uint32_t position_ms)
     return (uint32_t)((uint64_t)alac->next_packet * fast_stream.alac.frame_length * 1000 / track_rate);
 }
 
-static bool open_flac(uint32_t *rate)
-{
-    int32_t opened = 0;
-    on_core1 = core1_start() && core1_call(CORE1_OPEN, file.size, &source, &opened) && opened > 0 &&
-               core1_control()->sample_rate <= CORE1_MAX_RATE;
-    uint64_t total;
-    if (on_core1) {
-        const volatile Core1Control *info = core1_control();
-        *rate = info->sample_rate;
-        track_bits = (uint8_t)info->bits;
-        audio_offset = info->audio_offset;
-        total = (uint64_t)info->total_high << 32 | info->total_low;
-    } else {
-        core1_stop();
-        FlacStream *flac = &fast_stream.flac;
-        if (!flac_open(flac, &source) || flac->channels > 2) {
-            return false;
-        }
-        *rate = flac->sample_rate;
-        track_bits = flac->bits;
-        audio_offset = flac->audio_offset;
-        total = flac->total_samples;
-    }
-    shift = 32 - track_bits;
-    duration_ms = (uint32_t)(total * 1000 / *rate);
-    return true;
-}
-
 static void seek_flac(uint32_t target)
 {
     int32_t result;
@@ -499,7 +566,7 @@ static void seek_flac(uint32_t target)
     }
     if (on_core1) {
         on_core1 = false;
-        flac_open(&fast_stream.flac, &source);
+        open_flac_here();
     }
     flac_seek_bytes(&fast_stream.flac, target);
 }
@@ -507,7 +574,7 @@ static void seek_flac(uint32_t target)
 static bool open_track(int track)
 {
     const LibraryIndex *index = library_view_index();
-    if (index == NULL || memory == NULL || track < 0 || track >= index->track_count) {
+    if (index == NULL || block_area == NULL || track < 0 || track >= index->track_count) {
         return false;
     }
     core1_stop();
@@ -517,10 +584,12 @@ static bool open_track(int track)
     file = (FatEntry){.size = entry->size, .first_cluster = entry->first_cluster,
                       .contiguous = entry->contiguous != 0};
     source = (ByteSource){file_read, NULL, file.size};
+    audio_end = file.size;
+    big_blocks = false;
     uint32_t rate;
     MediaFormat kind = index_track_format(entry);
     if (kind == MEDIA_FLAC) {
-        if (!open_flac(&rate)) {
+        if (!open_flac(&rate, 0, 0, file.size)) {
             return false;
         }
     } else if (kind == MEDIA_MP3) {
@@ -544,7 +613,7 @@ static bool open_track(int track)
         audio_offset = wav->data_offset;
         duration_ms = (uint32_t)((uint64_t)wav_total_frames(wav) * 1000 / rate);
     } else if (kind == MEDIA_M4A) {
-        if (!open_m4a(&rate)) {
+        if (!open_m4a(&rate, &kind)) {
             return false;
         }
     } else {
@@ -556,6 +625,10 @@ static bool open_track(int track)
     format = kind;
     TrackTags *tags = &track_tags;
     bool tagged = tags_read(&source, tags);
+    if (kind == MEDIA_M4A && !lossless_m4a && tagged) {
+        aac_set_music(&streams.aac, tags->music_start, tags->music_length);
+        duration_ms = aac_duration_ms(&streams.aac);
+    }
     replay_flags = tagged ? tags->gain_flags : 0;
     replay_track_cb = tags->gain_track_cb;
     replay_album_cb = tags->gain_album_cb;
@@ -604,12 +677,13 @@ bool audio_play_track(int track, uint32_t start_ms)
     }
     reset_decoder_state();
     base_frames = 0;
-    bool rate_changed = !output_up || output_rate != track_rate;
+    bool rate_changed = !output_up || output_rate != track_rate || big_blocks != big_layout();
     if (rate_changed) {
         if (follows) {
             drain_ring();
         }
         close_output();
+        set_layout(big_blocks);
         if (!open_output(track_rate)) {
             return false;
         }
@@ -654,11 +728,11 @@ void audio_set_paused(bool pause)
 
 void audio_seek_ms(uint32_t position_ms)
 {
-    if (!output_up || memory == NULL || duration_ms == 0) {
+    if (!output_up || block_area == NULL || duration_ms == 0) {
         return;
     }
     position_ms = position_ms < duration_ms ? position_ms : duration_ms - 1;
-    uint32_t span = format == MEDIA_WAV ? streams.wav.data_bytes : file.size - audio_offset;
+    uint32_t span = format == MEDIA_WAV ? streams.wav.data_bytes : audio_end - audio_offset;
     uint32_t target = audio_offset + (uint32_t)((uint64_t)span * position_ms / duration_ms);
     if (format == MEDIA_M4A) {
         position_ms = seek_m4a(position_ms);
@@ -713,8 +787,8 @@ static void change_bluetooth_gain(uint32_t gain)
     pcm_ring_update(&ring, read_frame());
     pcm_ring_scale(&ring, output_rate / ROUTE_LEAD_DIVISOR, ratio);
     for (int index = pending_offset; index < pending_offset + pending_count; index++) {
-        memory->left[index] = (int32_t)(((int64_t)memory->left[index] * ratio) >> 16);
-        memory->right[index] = (int32_t)(((int64_t)memory->right[index] * ratio) >> 16);
+        block_left[index] = (int32_t)(((int64_t)block_left[index] * ratio) >> 16);
+        block_right[index] = (int32_t)(((int64_t)block_right[index] * ratio) >> 16);
     }
 }
 
@@ -763,6 +837,11 @@ void audio_output(uint32_t *rate, uint32_t *bits)
     *bits = track_bits;
 }
 
+bool audio_is_flac(void)
+{
+    return format == MEDIA_FLAC;
+}
+
 void audio_stats(AudioStats *stats)
 {
     playback_dropouts(&stats->buffer_dropouts, &stats->fifo_dropouts);
@@ -801,11 +880,12 @@ bool playback_stream_open(uint32_t rate, uint8_t bits)
     paused = false;
     decoding_done = true;
     pending_count = 0;
-    if (memory == NULL || !dac_supports_rate(rate)) {
+    if (block_area == NULL || !dac_supports_rate(rate)) {
         return false;
     }
-    if (!output_up || output_rate != rate) {
+    if (!output_up || output_rate != rate || big_layout()) {
         close_output();
+        set_layout(false);
         if (!open_output(rate)) {
             return false;
         }
@@ -825,12 +905,12 @@ bool playback_stream_open(uint32_t rate, uint8_t bits)
 
 int32_t *playback_stream_left(void)
 {
-    return memory->left;
+    return block_left;
 }
 
 int32_t *playback_stream_right(void)
 {
-    return memory->right;
+    return block_right;
 }
 
 uint32_t playback_stream_queued(void)
@@ -859,14 +939,14 @@ void playback_stream_write(int frames, int correction, uint32_t lead_frames)
     if (ring.queued == 0) {
         write_silence(lead_frames);
     }
-    eq_process(&eq, memory->left, memory->right, frames, track_bits);
+    eq_process(&eq, block_left, block_right, frames, track_bits);
     if (bluetooth_active) {
-        apply_gain(memory->left, memory->right, frames, bluetooth_gain);
+        apply_gain(block_left, block_right, frames, bluetooth_gain);
     }
     int count = correction < 0 && frames > 1 ? frames - 1 : frames;
-    pcm_ring_write(&ring, memory->left, memory->right, (uint32_t)count, shift);
+    pcm_ring_write(&ring, block_left, block_right, (uint32_t)count, shift);
     if (correction > 0) {
-        pcm_ring_write(&ring, memory->left + count - 1, memory->right + count - 1, 1, shift);
+        pcm_ring_write(&ring, block_left + count - 1, block_right + count - 1, 1, shift);
     }
 }
 

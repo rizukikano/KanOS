@@ -5,14 +5,10 @@
 
 #include "tags.h"
 
-#ifndef FLAC_INPUT_SIZE
-#define FLAC_INPUT_SIZE 4096
-#endif
-
 enum {
-    FLAC_INPUT_BYTES = FLAC_INPUT_SIZE,
+    FLAC_INPUT_BYTES = 16384,
     FLAC_SECTOR_BYTES = 512,
-    FLAC_MAX_BLOCK = 4608,
+    FLAC_MAX_BLOCK = 8192,
     FLAC_END = 0,
     FLAC_ERROR = -1
 };
@@ -27,6 +23,7 @@ typedef struct FlacStream {
     uint32_t cache;
     int cache_bits;
     uint16_t crc;
+    uint32_t crc_position;
     bool failed;
     uint32_t sample_rate;
     uint8_t channels;
@@ -36,5 +33,9 @@ typedef struct FlacStream {
 } FlacStream;
 
 bool flac_open(FlacStream *stream, const ByteSource *source);
+/* FLAC without its own file header, as in .m4a: the 34-byte stream info is at one offset and the
+   frames start at another. The source's size is where the frames end. */
+bool flac_open_frames(FlacStream *stream, const ByteSource *source, uint32_t info_offset,
+                      uint32_t audio_offset);
 void flac_seek_bytes(FlacStream *stream, uint32_t offset);
 int flac_read_block(FlacStream *stream, int32_t *left, int32_t *right, int capacity);

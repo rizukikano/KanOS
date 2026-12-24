@@ -23,7 +23,8 @@ def compile_tool():
     subprocess.run([sys.executable, "-m", "ziglang", "cc", "-std=c11", "-O1", "-Wall", "-Wextra",
                     "-Werror", "-fsanitize=undefined", "-fno-sanitize-recover=all",
                     "-fno-sanitize-trap=all", "-o", str(TOOL), str(ROOT / "tests" / "m4a_tool.c"),
-                    str(ROOT / "src" / "media" / "mp4.c"), str(ROOT / "src" / "media" / "alac.c")],
+                    str(ROOT / "src" / "media" / "mp4.c"), str(ROOT / "src" / "media" / "alac.c"),
+                    str(ROOT / "src" / "media" / "flac.c")],
                    check=True)
 
 
@@ -111,6 +112,35 @@ class M4aTest(unittest.TestCase):
         _, nothing = self.decode(path, fields["packets"])
         self.assertEqual(len(nothing), 0)
 
+    def flac_m4a(self, samples, rate, bits, extra=()):
+        source = self.path(".raw")
+        source.write_bytes((samples * 2 ** 31 * 0.9).astype("<i4").tobytes())
+        target = self.path()
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s32le", "-ar", str(rate), "-ac",
+                        str(samples.shape[1]), "-i", str(source), "-c:a", "flac", "-sample_fmt",
+                        "s16" if bits == 16 else "s32", "-bits_per_raw_sample", str(bits), *extra, "-f",
+                        "mp4", str(target)], check=True)
+        return target
+
+    def test_flac_inside_m4a_matches_bit_for_bit(self):
+        for rate, bits, extra in ((44100, 16, ()), (48000, 24, ("-movflags", "+faststart")),
+                                  (96000, 24, ("-frame_size", "8192")),
+                                  (48000, 24, ("-frame_size", "1152", "-movflags", "+faststart")),
+                                  (48000, 24, ("-movflags", "+dash+frag_keyframe+empty_moov",
+                                               "-frag_duration", "300000"))):
+            with self.subTest(rate=rate, bits=bits, extra=extra):
+                path = self.flac_m4a(music(2.3, rate, 2), rate, bits, extra)
+                fields, ours = self.decode(path)
+                self.assertEqual((fields["open"], fields["codec"], fields["rate"], fields["bits"]),
+                                 (1, 3, rate, bits))
+                wanted = reference(path, bits).reshape(-1, 2)
+                self.assertEqual(len(ours), int(2.3 * rate))
+                self.assertTrue(np.array_equal(ours, wanted))
+                if "+dash" not in "".join(extra):
+                    self.assertLess(abs(fields["duration"] - 2300), 3)
+                else:
+                    self.assertGreater(path.read_bytes().count(b"moof"), 4)
+
     def test_real_lossless_files_from_the_library(self):
         found = []
         for folder, _, names in os.walk(LIBRARY) if LIBRARY.exists() else ():
@@ -118,19 +148,21 @@ class M4aTest(unittest.TestCase):
                 if name.lower().endswith(".m4a") and len(found) < 400:
                     found.append(Path(folder) / name)
         checked = 0
+        kinds = set()
         for source in found[::max(1, len(found) // 60)]:
             copy = self.path()
             shutil.copyfile(source, copy)
             fields, _ = self.decode(copy) if copy.stat().st_size < 2 ** 31 else ({"codec": 0}, None)
-            if fields["codec"] != 2 or fields["bits"] == 0:
+            if fields["codec"] not in (2, 3) or fields["bits"] == 0:
                 continue
+            kinds.add(fields["codec"])
             wanted = reference(copy, fields["bits"]).reshape(-1, fields["channels"])
             _, ours = self.decode(copy)
             self.assertEqual(len(ours), len(wanted), source)
             self.assertTrue(np.array_equal(ours[:, 0], wanted[:, 0]), source)
             self.assertTrue(np.array_equal(ours[:, 1], wanted[:, -1]), source)
             checked += 1
-            if checked == 6:
+            if checked >= 6 and len(kinds) == 2:
                 break
         if checked == 0:
             self.skipTest("no ALAC files under D:\\Music")

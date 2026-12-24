@@ -3,6 +3,7 @@
 
 #include "core1_shared.h"
 #include "flac.h"
+#include "lpc_engine.h"
 
 #define REG(address) (*(volatile uint32_t *)(uintptr_t)(address))
 #define NVIC_ICER0 0xE000E180u
@@ -74,12 +75,40 @@ static bool read_from_core0(void *context, uint32_t offset, void *buffer, uint32
     return control->read_ok != 0;
 }
 
+static void start_lpc(void)
+{
+    _Static_assert(sizeof stream.input == LPC_ENGINE_TEST_SAMPLES * sizeof(int32_t),
+                   "the test runs in the input buffer");
+    if (control->lpc == CORE1_LPC_UNTESTED) {
+        bool works = lpc_engine_test((int32_t *)(void *)stream.input);
+        control->lpc = works ? CORE1_LPC_WORKS : CORE1_LPC_FAILED;
+    } else if (control->lpc == CORE1_LPC_WORKS) {
+        lpc_engine_start();
+    }
+}
+
+static int32_t read_block(void)
+{
+    int32_t count = flac_read_block(&stream, (int32_t *)(uintptr_t)control->left,
+                                    (int32_t *)(uintptr_t)control->right, (int)control->capacity);
+    if (!lpc_engine_on()) {
+        control->lpc = CORE1_LPC_FAILED;
+    }
+    return count;
+}
+
 static int32_t open_stream(void)
 {
+    start_lpc();
     source = (ByteSource){read_from_core0, NULL, control->argument};
-    if (!flac_open(&stream, &source) || stream.channels > 2) {
+    bool opened = control->frames_key == CORE1_FRAMES_KEY
+                      ? flac_open_frames(&stream, &source, control->info_offset,
+                                         control->frames_offset)
+                      : flac_open(&stream, &source);
+    if (!opened || stream.channels > 2) {
         return -1;
     }
+    control->max_block = stream.max_block;
     control->sample_rate = stream.sample_rate;
     control->total_low = (uint32_t)stream.total_samples;
     control->total_high = (uint32_t)(stream.total_samples >> 32);
@@ -98,8 +127,7 @@ static int32_t run(uint32_t command)
         flac_seek_bytes(&stream, control->argument);
         return 0;
     case CORE1_BLOCK:
-        return flac_read_block(&stream, (int32_t *)(uintptr_t)control->left,
-                               (int32_t *)(uintptr_t)control->right, (int)control->capacity);
+        return read_block();
     default:
         return -1;
     }

@@ -14,7 +14,8 @@ typedef enum Core1Poll {
 } Core1Poll;
 
 void core1_load(Fat *fat, bool room);
-bool core1_start(void);
+/* frames_offset 0: a .flac file. Otherwise FLAC frames inside another file, see Core1Control. */
+bool core1_start(uint32_t info_offset, uint32_t frames_offset);
 void core1_stop(void);
 void core1_post(uint32_t command, uint32_t argument, int32_t *left, int32_t *right,
                 uint32_t capacity);

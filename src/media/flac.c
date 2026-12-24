@@ -2,6 +2,10 @@
 
 #include <stddef.h>
 
+#ifdef FLAC_LPC_ENGINE
+#include "lpc_engine.h"
+#endif
+
 enum {
     MAX_LPC_ORDER = 32,
     CHANNELS_LEFT_SIDE = 8,
@@ -60,13 +64,33 @@ static uint16_t crc16_step(uint16_t crc, uint8_t byte)
     return (uint16_t)(crc << 8) ^ CRC16_TABLE[(crc >> 8) ^ byte];
 }
 
+static uint32_t consumed(const FlacStream *s)
+{
+    return s->input_position - (uint32_t)s->cache_bits / 8;
+}
+
+static void fold_crc(FlacStream *s, uint32_t end)
+{
+    uint32_t crc = s->crc;
+    const uint8_t *last = s->input + end;
+    for (const uint8_t *byte = s->input + s->crc_position; byte < last; byte++) {
+        crc = (crc << 8 & 0xFFFF) ^ CRC16_TABLE[(crc >> 8) ^ *byte];
+    }
+    s->crc = (uint16_t)crc;
+    s->crc_position = end;
+}
+
+/* Only called when the bits still in the cache are too few, so every byte read so far is part of the
+   current frame and belongs in its CRC. */
 static bool refill(FlacStream *s)
 {
+    fold_crc(s, s->input_length);
     uint32_t left = s->source->size - s->position;
     uint32_t room = FLAC_INPUT_BYTES - s->position % FLAC_SECTOR_BYTES;
     uint32_t take = left < room ? left : room;
     s->input_position = 0;
     s->input_length = 0;
+    s->crc_position = 0;
     if (take == 0 || !s->source->read(s->source->context, s->position, s->input, take)) {
         s->failed = true;
         return false;
@@ -76,14 +100,26 @@ static bool refill(FlacStream *s)
     return true;
 }
 
-static uint8_t next_byte(FlacStream *s)
+/* The cache holds the next bits at its top. Bits below cache_bits may already be there too: they are
+   the same ones the next load puts in. Loads at least one byte. */
+static inline __attribute__((always_inline)) void load_cache(FlacStream *s, uint32_t *cache,
+                                                             int *cache_bits)
 {
-    if (s->input_position >= s->input_length && !refill(s)) {
-        return 0;
+    if (s->input_position + 4 <= s->input_length) {
+        uint32_t word;
+        __builtin_memcpy(&word, s->input + s->input_position, 4);
+        *cache |= __builtin_bswap32(word) >> *cache_bits;
+        int bytes = (32 - *cache_bits) >> 3;
+        s->input_position += (uint32_t)bytes;
+        *cache_bits += bytes * 8;
+        return;
     }
-    uint8_t byte = s->input[s->input_position++];
-    s->crc = crc16_step(s->crc, byte);
-    return byte;
+    uint32_t byte = 0;
+    if (s->input_position < s->input_length || refill(s)) {
+        byte = s->input[s->input_position++];
+    }
+    *cache |= byte << (24 - *cache_bits);
+    *cache_bits += 8;
 }
 
 static uint32_t read_bits(FlacStream *s, int count)
@@ -96,8 +132,7 @@ static uint32_t read_bits(FlacStream *s, int count)
         return high << 16 | read_bits(s, 16);
     }
     while (s->cache_bits < count) {
-        s->cache |= (uint32_t)next_byte(s) << (24 - s->cache_bits);
-        s->cache_bits += 8;
+        load_cache(s, &s->cache, &s->cache_bits);
     }
     uint32_t value = s->cache >> (32 - count);
     s->cache <<= count;
@@ -115,37 +150,77 @@ static int32_t read_signed(FlacStream *s, int count)
     return (int32_t)((value ^ sign) - sign);
 }
 
-static uint32_t read_unary(FlacStream *s)
+static inline __attribute__((always_inline)) uint32_t take_unary(FlacStream *s, uint32_t *cache,
+                                                                 int *cache_bits)
 {
     uint32_t zeros = 0;
-    while (!s->failed) {
-        if (s->cache_bits == 0) {
-            s->cache = (uint32_t)next_byte(s) << 24;
-            s->cache_bits = 8;
+    int leading;
+    while ((leading = *cache != 0 ? __builtin_clz(*cache) : 32) >= *cache_bits) {
+        zeros += (uint32_t)*cache_bits;
+        *cache = 0;
+        *cache_bits = 0;
+        if (s->failed) {
+            return zeros;
         }
-        if (s->cache == 0) {
-            zeros += (uint32_t)s->cache_bits;
-            s->cache_bits = 0;
-            continue;
-        }
-        int leading = __builtin_clz(s->cache);
-        zeros += (uint32_t)leading;
-        s->cache <<= leading + 1;
-        s->cache_bits -= leading + 1;
-        break;
+        load_cache(s, cache, cache_bits);
     }
-    return zeros;
+    *cache = *cache << leading << 1;
+    *cache_bits -= leading + 1;
+    return zeros + (uint32_t)leading;
+}
+
+static uint32_t read_unary(FlacStream *s)
+{
+    return take_unary(s, &s->cache, &s->cache_bits);
+}
+
+static bool read_rice(FlacStream *s, int32_t *out, int count, int parameter)
+{
+    uint32_t cache = s->cache;
+    int cache_bits = s->cache_bits;
+    for (int index = 0; index < count; index++) {
+        uint32_t value = take_unary(s, &cache, &cache_bits);
+        if (parameter > 0) {
+            if (value > 0xFFFFFFFFu >> parameter) {
+                return false;
+            }
+            while (cache_bits < parameter) {
+                load_cache(s, &cache, &cache_bits);
+            }
+            value = value << parameter | cache >> (32 - parameter);
+            cache <<= parameter;
+            cache_bits -= parameter;
+        }
+        out[index] = (int32_t)(value >> 1) ^ -(int32_t)(value & 1);
+    }
+    s->cache = cache;
+    s->cache_bits = cache_bits;
+    return !s->failed;
+}
+
+static bool read_rice_wide(FlacStream *s, int32_t *out, int count, int parameter)
+{
+    for (int index = 0; index < count; index++) {
+        uint32_t quotient = read_unary(s);
+        if (quotient > 0xFFFFFFFFu >> parameter) {
+            return false;
+        }
+        uint32_t value = quotient << parameter | read_bits(s, parameter);
+        out[index] = (int32_t)(value >> 1) ^ -(int32_t)(value & 1);
+    }
+    return !s->failed;
 }
 
 static void align_to_byte(FlacStream *s)
 {
-    s->cache = 0;
-    s->cache_bits = 0;
+    int partial = s->cache_bits % 8;
+    s->cache <<= partial;
+    s->cache_bits -= partial;
 }
 
 static uint32_t file_position(const FlacStream *s)
 {
-    return s->position - (s->input_length - s->input_position);
+    return s->position - s->input_length + consumed(s);
 }
 
 static void move_to(FlacStream *s, uint32_t offset)
@@ -153,7 +228,9 @@ static void move_to(FlacStream *s, uint32_t offset)
     s->position = offset <= s->source->size ? offset : s->source->size;
     s->input_length = 0;
     s->input_position = 0;
-    align_to_byte(s);
+    s->crc_position = 0;
+    s->cache = 0;
+    s->cache_bits = 0;
 }
 
 static bool read_stream_info(FlacStream *s)
@@ -205,6 +282,22 @@ bool flac_open(FlacStream *stream, const ByteSource *source)
         move_to(stream, next);
     }
     stream->audio_offset = file_position(stream);
+    return have_info && !stream->failed;
+}
+
+bool flac_open_frames(FlacStream *stream, const ByteSource *source, uint32_t info_offset,
+                      uint32_t audio_offset)
+{
+    enum { INFO_BYTES = 34 };
+    *stream = (FlacStream){.source = source};
+    /* The stream info may be behind the frames, past the size, so it is read directly. */
+    if (!source->read(source->context, info_offset, stream->input, INFO_BYTES)) {
+        return false;
+    }
+    stream->input_length = INFO_BYTES;
+    bool have_info = read_stream_info(stream);
+    move_to(stream, audio_offset);
+    stream->audio_offset = audio_offset;
     return have_info && !stream->failed;
 }
 
@@ -302,17 +395,12 @@ static bool read_residual(FlacStream *s, int32_t *out, int block_size, int order
             }
             continue;
         }
-        for (int item = 0; item < count; item++) {
-            uint32_t quotient = read_unary(s);
-            if (quotient > 0xFFFFFFFFu >> parameter) {
-                return false;
-            }
-            uint32_t value = quotient << parameter | read_bits(s, (int)parameter);
-            out[index++] = (int32_t)(value >> 1) ^ -(int32_t)(value & 1);
-        }
-        if (s->failed) {
+        bool read = parameter <= 24 ? read_rice(s, out + index, count, (int)parameter)
+                                    : read_rice_wide(s, out + index, count, (int)parameter);
+        if (!read) {
             return false;
         }
+        index += count;
     }
     return true;
 }
@@ -330,18 +418,23 @@ static void restore_fixed_window(int32_t *out, int block_size, int order)
     }
 }
 
-static void restore_lpc_generic(int32_t *out, int block_size, int order, const int32_t *weights,
-                                int shift);
-
 static inline __attribute__((always_inline)) void restore_lpc_wide(int32_t *out, int block_size,
                                                                     int order,
                                                                     const int32_t *weights,
                                                                     int shift)
 {
     for (int index = order; index < block_size; index++) {
+        const int32_t *past = out + index;
         int64_t sum = 0;
-        for (int tap = 0; tap < order; tap++) {
-            sum += (int64_t)weights[tap] * out[index - 1 - tap];
+        int tap = 0;
+        for (; tap + 4 <= order; tap += 4) {
+            sum += (int64_t)weights[tap] * past[-1 - tap];
+            sum += (int64_t)weights[tap + 1] * past[-2 - tap];
+            sum += (int64_t)weights[tap + 2] * past[-3 - tap];
+            sum += (int64_t)weights[tap + 3] * past[-4 - tap];
+        }
+        for (; tap < order; tap++) {
+            sum += (int64_t)weights[tap] * past[-1 - tap];
         }
         out[index] = (int32_t)(uint32_t)((uint64_t)out[index] + (uint64_t)(sum >> shift));
     }
@@ -378,25 +471,13 @@ static void restore_lpc_window(int32_t *out, int block_size, int order, const in
     switch (order) {
     case 8:
         restore_lpc_wide(out, block_size, 8, weights, shift);
-        return;
+        break;
     case 12:
         restore_lpc_wide(out, block_size, 12, weights, shift);
-        return;
-    default:
         break;
-    }
-    restore_lpc_generic(out, block_size, order, weights, shift);
-}
-
-static void restore_lpc_generic(int32_t *out, int block_size, int order, const int32_t *weights,
-                                int shift)
-{
-    for (int index = order; index < block_size; index++) {
-        int64_t sum = 0;
-        for (int tap = 0; tap < order; tap++) {
-            sum += (int64_t)weights[tap] * out[index - 1 - tap];
-        }
-        out[index] = (int32_t)(uint32_t)((uint64_t)out[index] + (uint64_t)(sum >> shift));
+    default:
+        restore_lpc_wide(out, block_size, order, weights, shift);
+        break;
     }
 }
 
@@ -455,6 +536,11 @@ static bool read_lpc(FlacStream *s, int32_t *out, int block_size, int order, int
     if (!read_residual(s, out, block_size, order)) {
         return false;
     }
+#ifdef FLAC_LPC_ENGINE
+    if (lpc_engine_takes(block_size, order)) {
+        return lpc_engine_restore(out, block_size, weights, order, shift);
+    }
+#endif
     restore_lpc(out, block_size, order, weights, shift, bits, precision);
     return true;
 }
@@ -534,15 +620,13 @@ static bool find_sync(FlacStream *s, uint8_t *second)
         if (file_position(s) >= s->source->size) {
             return false;
         }
-        s->crc = 0;
-        if (previous == 0xFF) {
-            s->crc = crc16_step(0, 0xFF);
-        }
-        uint8_t byte = next_byte(s);
+        uint8_t byte = (uint8_t)read_bits(s, 8);
         if (s->failed) {
             return false;
         }
         if (previous == 0xFF && (byte & 0xFE) == 0xF8) {
+            s->crc = crc16_step(crc16_step(0, 0xFF), byte);
+            s->crc_position = consumed(s);
             *second = byte;
             return true;
         }
@@ -570,6 +654,7 @@ static bool read_frame(FlacStream *s, uint8_t second, int32_t *left, int32_t *ri
     }
     align_to_byte(s);
     read_bits(s, 16);
+    fold_crc(s, consumed(s));
     if (s->failed || s->crc != 0) {
         return false;
     }

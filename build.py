@@ -31,12 +31,13 @@ def find_gcc():
 def build_core1_decoder(gcc):
     elf = BUILD / "core1_decoder.elf"
     target = OUT / "sdcard" / "kanofw.c1"
-    subprocess.run([str(gcc), *FLAGS, "-O2", "-DFLAC_INPUT_SIZE=16384", "-nostdlib",
+    subprocess.run([str(gcc), *FLAGS, "-O2", "-DFLAC_LPC_ENGINE", "-nostdlib",
                     "-ffreestanding", "-fno-builtin",
                     "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments",
                     f"-Wl,-T,{ROOT / 'src' / 'core1' / 'decoder.ld'}",
                     f"-I{ROOT / 'src' / 'core1'}", f"-I{ROOT / 'src' / 'media'}", "-o", str(elf),
-                    str(ROOT / "src" / "core1" / "decoder.c"), str(ROOT / "src" / "media" / "flac.c"),
+                    str(ROOT / "src" / "core1" / "decoder.c"),
+                    str(ROOT / "src" / "core1" / "lpc_engine.c"), str(ROOT / "src" / "media" / "flac.c"),
                     "-lgcc"], check=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([str(gcc.with_name("arm-none-eabi-objcopy.exe")), "-O", "binary", str(elf),

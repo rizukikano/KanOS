@@ -5,10 +5,11 @@
 #include <string.h>
 
 #include "../src/media/alac.h"
+#include "../src/media/flac.h"
 #include "../src/media/mp4.h"
 
 enum {
-    BLOCK = 4608
+    BLOCK = FLAC_MAX_BLOCK
 };
 
 static bool read_file(void *context, uint32_t offset, void *buffer, uint32_t length)
@@ -19,8 +20,40 @@ static bool read_file(void *context, uint32_t offset, void *buffer, uint32_t len
 
 static Mp4Track track;
 static AlacDecoder decoder;
+static FlacStream flac;
 static int32_t left[BLOCK];
 static int32_t right[BLOCK];
+
+static void write_block(int count)
+{
+    for (int index = 0; index < count; index++) {
+        int32_t pair[2] = {left[index], right[index]};
+        fwrite(pair, sizeof pair, 1, stdout);
+    }
+}
+
+/* As playback.c does it: the frames run from the first sample to the end of the last one. */
+static int play_flac(ByteSource *source)
+{
+    uint32_t first = track.frames_offset;
+    uint32_t last = source->size;
+    uint32_t size = 0;
+    bool found = first != 0 || (mp4_sample(&track, 0, &first, &size) &&
+                                mp4_sample(&track, track.sample_count - 1, &last, &size));
+    source->size = found ? last + size : 0;
+    bool opened = found && flac_open_frames(&flac, source, track.info_offset, first);
+    printf("open=%d codec=%d rate=%u channels=%u bits=%u frame=%u packets=%u duration=%u\n", opened,
+           (int)track.codec, flac.sample_rate, flac.channels, flac.bits, flac.max_block,
+           track.sample_count, mp4_duration_ms(&track));
+    fflush(stdout);
+    for (int count; opened && (count = flac_read_block(&flac, left, right, BLOCK)) != FLAC_END;) {
+        if (count < 0) {
+            return 4;
+        }
+        write_block(count);
+    }
+    return 0;
+}
 
 int main(int argc, char **argv)
 {
@@ -33,6 +66,9 @@ int main(int argc, char **argv)
     fseek(file, 0, SEEK_END);
     ByteSource source = {read_file, file, (uint32_t)ftell(file)};
     bool opened = mp4_open(&track, &source);
+    if (opened && track.codec == MP4_CODEC_FLAC) {
+        return play_flac(&source);
+    }
     bool lossless = opened && track.codec == MP4_CODEC_ALAC &&
                     alac_configure(&decoder, &source, track.config, track.config_length);
     printf("open=%d codec=%d rate=%u channels=%u bits=%u frame=%u packets=%u duration=%u\n", opened,
@@ -49,10 +85,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "packet %u failed\n", packet);
             return 4;
         }
-        for (int index = 0; index < count; index++) {
-            int32_t pair[2] = {left[index], right[index]};
-            fwrite(pair, sizeof pair, 1, stdout);
-        }
+        write_block(count);
     }
     return 0;
 }

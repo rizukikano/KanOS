@@ -190,5 +190,44 @@ class FlacTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace")[:1500])
 
 
+class BigBlocks(unittest.TestCase):
+    """Hi-res downloads often use 8192-sample blocks. soundfile cannot make them, ffmpeg can."""
+
+    @classmethod
+    def setUpClass(cls):
+        compile_tool()
+        cls.directory = tempfile.TemporaryDirectory()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
+
+    def encode(self, block, rate=96000):
+        path = Path(self.directory.name) / f"block{block}.flac"
+        pcm = quantize(music(1.0, rate, 2) * 0.7, 24) << 8
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s32le", "-ar", str(rate), "-ac", "2",
+                        "-i", "-", "-c:a", "flac", "-sample_fmt", "s32", "-frame_size", str(block),
+                        str(path)], input=pcm.astype("<i4").tobytes(), check=True)
+        return path, pcm >> 8
+
+    def decode(self, path):
+        result = subprocess.run([str(TOOL), str(path)], capture_output=True)
+        header, _, rest = result.stdout.partition(b"\n")
+        end = rest.rfind(b"end=")
+        return header, np.frombuffer(rest[:max(end, 0)], dtype="<i4").reshape(-1, 2)
+
+    def test_blocks_of_8192_samples_decode_exactly(self):
+        for block in (4608, 8192):
+            path, wanted = self.encode(block)
+            header, ours = self.decode(path)
+            self.assertIn(b"open=1 rate=96000", header)
+            self.assertTrue(np.array_equal(ours, wanted))
+
+    def test_larger_blocks_are_refused_at_open(self):
+        header, ours = self.decode(self.encode(16384)[0])
+        self.assertIn(b"open=0", header)
+        self.assertEqual(len(ours), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
