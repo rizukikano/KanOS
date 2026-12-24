@@ -340,12 +340,25 @@ short serial commands and hands it the same I2S audio. Pausing fades the sound o
 A Bluetooth symbol sits left of the battery level in the top bar: grey while Bluetooth is on,
 white while headphones are connected, absent when it is off.
 
+## USB choice
+
+Plugging in a USB cable shows **USB connected** with three rows: **File transfer**, **USB DAC** and
+**Charge only**. It also wakes and unlocks the screen, and music keeps playing until you pick one of the
+first two. Unplugging or an OK double press closes it. The player cannot tell a computer from a charger,
+so it appears for both, and also when the player starts with the cable in. It appears once per
+connection; the same modes stay in Settings → Connections.
+
 ## USB file transfer
 
-Settings → **USB file transfer** (plug the cable in first). The player shows up on the computer as
-a USB drive holding the SD card (full speed, about 1 MB/s at best; writes are slower because each
-512-byte sector is written on its own). Eject the drive on the computer, unplug, or hold OK for one
-second to finish; the player then rescans the library. Playback stops while connected.
+Settings → Connections → **USB file transfer** (plug the cable in first). The player shows up on the computer as
+a USB drive holding the SD card. It connects at high speed (USB 2.0) and reads or writes up to 64
+sectors (32 KB) with one card command: a 20 MB file measured 4.1 MB/s written and 3.7 MB/s read
+on Windows 11 (V246 wrote at about 0.35 MB/s). If a
+high-speed connection is not working 10 seconds after the computer first answers, the player
+reconnects at full speed (about 1 MB/s at best) and stays there until it is turned off. Eject the
+drive on the computer, unplug, or hold OK for one second to finish; the player then rescans the library. Playback stops while connected. The page shows
+"Waiting for computer", then "Connected to computer" with the icon in the accent colour, and "Updating
+library..." while the card is read again afterwards.
 
 ## USB DAC
 
@@ -353,7 +366,8 @@ Settings → **USB DAC** (plug the cable in first). The computer or phone sees a
 (USB Audio Class 1, no driver needed) and its sound plays through the player, wired or over
 Bluetooth, with the player's EQ. Formats: 16 or 24-bit at 44.1 or 48 kHz; pick one in the computer's
 sound settings. The volume keys set the player's volume; hold OK for one second or unplug to finish.
-About 20 ms of delay. The player's clock and the computer's differ slightly, so now and then one
+The page shows the volume and "Waiting for sound", or the sample rate and bit depth while the computer
+is sending sound. About 20 ms of delay. The player's clock and the computer's differ slightly, so now and then one
 sample is dropped or repeated to stay in step. Music on the card can't play while in this mode.
 
 ## Volume levelling (ReplayGain)
