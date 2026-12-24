@@ -6,9 +6,9 @@ Details behind the [README](../README.md).
 
 | Area | State |
 |---|---|
-| Formats | FLAC (8-24 bit, 44.1 to 192 kHz), WAV (PCM 8/16/24/32-bit), Apple Lossless and AAC-LC in `.m4a`, MP3 |
+| Formats | FLAC (8-24 bit, 44.1 to 192 kHz), WAV (PCM 8/16/24/32-bit), Apple Lossless, AAC-LC and FLAC in `.m4a`, MP3 |
 | Library | Up to 5,000 songs, 1,024 albums, 512 artists; saved on the card, rescanned only when files change |
-| Browsing | Albums, Artists, Genres, Recent, Favorites, All songs, `.m3u` playlists, letter picker, Up next queue |
+| Browsing | Albums, Artists, Genres, Recent, Favorites, All songs, `.m3u` playlists, Up next queue |
 | Playback | Gapless, shuffle, repeat, seek, resume after power-off, ReplayGain, 10-band EQ with preamp, high/low gain |
 | Outputs | Headphone jack, Bluetooth headphones, USB DAC |
 | Screens | Now Playing, lock screen with full-width cover, Settings, Diagnostics |
@@ -23,8 +23,10 @@ Album art comes from the picture embedded in an album's first track. If that is 
 ## Known issues
 
 - All songs, a genre, a playlist and the queue show at most 1,024 songs.
-- FLAC above 48 kHz is decoded on the first core, so scrolling can stutter the audio with those files.
-- Not supported: Ogg/Opus, HE-AAC, FLAC inside MP4, more than two channels, interlaced or 16-bit PNG covers, CMYK JPEG covers.
+- FLAC above 48 kHz needs the chip's FLAC hardware (V253 with its `kanofw.c1` on the card). Without it those files are decoded on the first core, and scrolling can stutter the audio.
+- FLAC with blocks of more than 8,192 samples does not play. Blocks above 4,608 samples (some hi-res downloads use 8,192) play from a shorter audio buffer: 128 ms at 96 kHz instead of 170 ms, with a short pause when the next song uses the other size.
+- `.m4a` files added before V255 with FLAC inside show up after Settings → System → **Rescan SD card**.
+- Not supported: Ogg/Opus, HE-AAC, more than two channels, interlaced or 16-bit PNG covers, CMYK JPEG covers.
 - The player never creates files: `kanofw.sav` and `kanofw.lib` must be on the card (the installer copies them, see [Install](../README.md#install)).
 
 
@@ -41,13 +43,13 @@ depends on the screen.
 |---|---|
 | Wheel | Move up and down |
 | OK tap | Open or select the highlighted row |
-| OK double press | Go back one screen. On a tab's first screen: jump to the bottom bar, and back |
+| OK double press | On Home: next category. On an opened page: go back one screen. On the first screen of All songs, Playlist and Settings: jump to the bottom bar, and back |
+| OK triple press | Go to Home from any page, Now Playing included. Inside a Home list: back to its top. At the top of Home: jump to the bottom bar, and back |
 | OK hold | Open Now Playing |
 | OK hold on a song | While music is playing: play that song next. Hold again: move it to the end of the queue |
 
-On Home, OK on the category row moves to the next category, an OK double press returns to that row
-first, and OK hold on it (with Albums or Artists shown) opens the letter picker: turn the wheel to a
-letter, OK to jump, double press to cancel.
+The category names on Home are a label: the wheel does not stop on them.
+A double press acts about 0.3 s after the second press, because the player waits for a third one.
 
 ### Now Playing
 
@@ -56,13 +58,14 @@ letter, OK to jump, double press to cancel.
 | Wheel | Seek. The first step shows a marker on the seek bar, each further step moves it 5 s, and the song jumps there 0.8 s after the wheel stops. Turn back to the start to cancel |
 | OK tap | Play / pause |
 | OK double press | Open the menu: Add to favorites, Shuffle, Repeat, Up next, the album's songs |
+| OK triple press | Go to Home; the music keeps playing |
 | OK hold | Close Now Playing |
 
 ### Lock screen and screen off
 
 | Key | Lock screen | Screen off |
 |---|---|---|
-| Wheel | Keep turning (18 clicks, either way) to unlock | Nothing |
+| Wheel | Keep turning right (18 clicks) to unlock; left undoes it | Nothing |
 | OK tap | Play / pause | Play / pause |
 | OK double press | Next song | Next song |
 
@@ -96,7 +99,7 @@ cover, title and artist, the shuffle / repeat / favourite state with the format 
 the next song at the bottom. The seek bar is in the accent colour while playing and white when paused.
 Nothing on the screen is selectable: every action is on a key.
 
-The lock screen shows a small lock, the volume (speaker icon and number) and the battery at the top, the whole cover edge to edge (240 px, uncropped) with a "Scroll to unlock" pill over its lower edge, then "title • artist" and a progress bar for the song.
+The lock screen shows a small lock, the volume (speaker icon and number) and the battery at the top, the whole cover edge to edge (240 px, uncropped), then "title • artist" and a progress bar for the song.
 
 At power-on the player shows the [start-up animation](#start-up-animation) from the card. Without that file
 the letters of "KanOS" fade in one after another over a growing line (about 0.6 s). One status
@@ -116,15 +119,16 @@ long title the gain label gives way first.
 Every list is one vertical column of text rows; album art appears only in Now Playing and on the lock
 screen. The bottom bar has four tabs:
 
-- **Home**: the categories side by side on top (the current one in a pill), then the list. Pressing OK on that row moves to the next category:
+- **Home**: the categories side by side on top (the current one in a pill), then the list. An OK double press moves to the next category:
   Albums, Artists, Genres, Recent (recently played), Favorites, then back to Albums. Artists open a list of
   their albums, albums and genres open their songs. Favorites lists liked albums, then liked songs.
 - **All songs**: Shuffle all (1,024 songs picked evenly from the whole library), then every song (the first 1,024).
 - **Playlist**: the `.m3u` and `.m3u8` files on the card.
 - **Settings**.
 
-Album, artist, genre and playlist pages start with a Shuffle row; pressing OK on a song plays the
-list from there. OK hold opens or closes Now Playing.
+Album, artist, genre and playlist pages have a round Shuffle button beside the title, and album pages a
+Favorite button too. A page opens on its first row; turn the wheel up to reach the buttons. Pressing OK on
+a song plays the list from there. OK hold opens or closes Now Playing.
 
 ## Updating
 
@@ -209,8 +213,9 @@ KanOS animation again. The installer never replaces a `kanofw.ani` that is alrea
 ## Lock screen
 
 Tapping Power turns the screen off; tapping it again shows the lock screen. With music queued it shows
-the cover, title, artist and the seek bar. Unlocking takes 18 wheel clicks in either direction; a bar
-shows the progress and resets after 2.5 s without scrolling. After unlocking, the wheel does nothing
+the cover, title, artist and the seek bar. Unlocking takes 18 wheel clicks to the right. "Scroll to
+unlock" and a progress bar appear while you turn; turning left lowers the bar. Both disappear when the
+bar is empty or after 2.5 s without scrolling. After unlocking, the wheel does nothing
 until it has been still for 0.4 s, so the clicks left over from unlocking do not seek the song or
 move the list. The keys are listed under [Controls](#lock-screen-and-screen-off).
 
@@ -295,7 +300,10 @@ to play next.
 ## Gapless playback
 
 When a song ends, the next one is decoded straight into the same audio buffer, so albums play
-through without a gap (FLAC and WAV exactly; MP3 keeps the encoder's own padding). If the next song
+through without a gap. MP3 and AAC encoders add silence before and after a song. The player cuts it to
+the sample, using the numbers the encoder left in the file: the LAME header in MP3, the iTunes tag
+(`iTunSMPB`) or the edit list in `.m4a`. Files without those numbers play whole, with a gap of up to
+about 0.05 s. If the next song
 has a different sample rate, the buffer plays out first and the DAC restarts, which leaves a short
 pause. Skipping or seeking fades the old sound out over about 15 ms instead of cutting it.
 
@@ -347,7 +355,7 @@ card, so re-copying a song forgets its like.
 Settings → System → **Diagnostics and stopwatch**. The stopwatch starts and stops with a tap on its top row
 and resets with the row under it. Below it: uptime, battery voltage, name memory left, firmware
 version and the state of the second-core decoder (ready, file missing, wrong version, stopped
-answering), then the audio path: output format, decode load (time spent decoding as a share of the
+answering; after the first FLAC song, whether the FLAC hardware passed its test), then the audio path: output format, decode load (time spent decoding as a share of the
 audio played, with the share spent reading the card in brackets, and "core 1" when the second core
 did the decoding), the CPU clock, the longest gap between service calls since the screen opened and
 the part of the program that caused it, and buffer / FIFO dropouts.
@@ -358,9 +366,15 @@ With `kanofw.c1` on the card, the first core loads it at start-up into the end o
 each FLAC song it restarts core 1, which opens the file and decodes one block at a time into the
 playback buffers while the first core keeps drawing the screen. Core 1 cannot reach the card, so it
 asks for file data, 16 KB at a time, through the control block and the first core reads it straight into core 1's
-input buffer. Core 1 runs at 100 MHz, half the first core's speed, which is enough for FLAC up to 48 kHz;
-songs above 48 kHz are decoded on the first core. If core 1 stops answering for 2 s,
-the first core reopens the file and carries on decoding itself. ALAC, AAC, MP3 and WAV stay on the
+input buffer. Core 1 runs at 100 MHz, half the first core's speed. The heaviest step, linear prediction
+(up to 32 multiplications per sample), goes to a predictor built into the chip next to core 1
+(`src/core1/lpc_engine.c`). The first FLAC song after power-on tests it on five known blocks. If every
+sample matches, core 1 decodes FLAC up to 192 kHz; if not, core 1 predicts in software, and songs above
+48 kHz are decoded on the first core. If core 1 stops answering for 2 s,
+the first core reopens the file and carries on decoding itself. FLAC inside `.m4a` goes the same way:
+core 1 is told where the stream info and the first frame are. Streaming downloads split the frames
+into groups with a small index box between them; the decoder skips those like damaged data, by frame
+sync and checksum. ALAC, AAC, MP3 and WAV stay on the
 first core.
 
 ## Build
@@ -383,12 +397,13 @@ All use `zig cc` from `..\toolchains\.venv` (`pip install ziglang`).
 
 | Command | What it checks |
 |---|---|
-| `python tests\run_unit.py` | Play queue (shuffle, repeat, skip), OK-button tap/double/hold with debounce, text formatting, SD card identification against a simulated card |
+| `python tests\run_unit.py` | Play queue (shuffle, repeat, skip), OK-button tap/double/triple/hold with debounce, text formatting, SD card identification against a simulated card |
 | `python tests\test_fat.py` | FAT16, FAT32 and exFAT reader against generated disk images, including Unicode names and fragmented files (78 cases) |
 | `python tests\test_tags.py` | Tag reader: FLAC Vorbis comments and pictures, ID3v2.2/2.3/2.4 (Latin-1, UTF-16, UTF-8), ID3v1, MP3 Xing/CBR duration, WAV; ~380 truncated or corrupted files with no out-of-range read |
 | `python tests\test_index.py` | Library indexer on FAT32 and exFAT images: album grouping, disc/track order, compilations, untagged files, hidden folders, full-index truncation |
 | `python tests\test_jpeg.py` | JPEG decoder against Pillow: all chroma layouts, every reduction factor, odd sizes, grayscale, restart markers, ~440 corrupted files |
 | `python tests\test_flac.py` | FLAC decoder against libFLAC output, sample for sample: every compression level, 8/16/24-bit, mono/stereo and all stereo modes, 22-192 kHz, silence, clipping, wasted bits, damaged frames, ~360 corrupted files |
+| `python tests\test_core1.py` | The built `kanofw.c1` on an emulated Cortex-M3 with a model of the FLAC hardware (`pip install unicorn`): every sample against libFLAC, and hardware that is wrong, silent or stops mid-song. With a file and seconds, checks your own song |
 | `python tests\run_unit.py` (test_pcm_ring) | The audio ring: interleaving, wrap, full and underrun handling, flush, frame counting |
 | `python tests\run_unit.py` (test_updater) | Update from the SD card: both slots written and read back, nothing outside them, wrong or damaged files refused before any write, a stop at every single write leaves one complete slot and a retry finishes |
 | `python tests\run_unit.py` (test_save_file) | Saved state: round trip, newest copy wins, interrupted or garbled writes keep the previous copy, never writes outside the file |

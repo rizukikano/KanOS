@@ -72,7 +72,9 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 | Key | Action |
 |---|---|
 | Wheel | Move; seek on Now Playing |
-| OK tap / double press / hold | Select (play, pause) / back (menu) / open or close Now Playing |
+| OK tap / hold | Select (play, pause) / open or close Now Playing |
+| OK double press | Home: next category. Other pages: back. Now Playing: menu |
+| OK triple press | Go to Home. On Home: bottom bar |
 | VOL+ / VOL- tap | Volume |
 | VOL- / VOL+ hold | Next / previous song |
 | Power tap / hold | Screen off / power off |
@@ -89,4 +91,4 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 
 ## License
 
-GPL-3.0-or-later, see `LICENSE`. Fosi and NeoPod projects were used only for hardware facts. Fonts keep their own licences.
+GPL-3.0-or-later, see `LICENSE`. The FLAC hardware driver follows [NeoPod](https://github.com/danielNZ27/NeoPod-Fosi-DAP-Neo-Custom-Firmware) (GPL-3.0); otherwise the Fosi and NeoPod projects were used only for hardware facts. Fonts keep their own licences.
