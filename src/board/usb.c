@@ -51,6 +51,7 @@
 #define GINTMSK_VALUE 0xC00C3C10u
 #define DCFG_CLEARED_BITS 0x7F3u
 #define DCFG_FULL_SPEED 0x1u
+#define DSTS_SPEED_MASK 0x6u
 #define DCFG_ADDRESS_SHIFT 4
 #define DCFG_ADDRESS_MASK (0x7Fu << DCFG_ADDRESS_SHIFT)
 #define DCTL_SOFT_DISCONNECT (1u << 1)
@@ -99,8 +100,8 @@ enum {
     PACKET_OUT_DATA = 2,
     PACKET_SETUP_DATA = 6,
     BULK = 1,
-    PACKET_WORDS = USB_PACKET / 4,
-    AUDIO_WORDS = (USB_AUDIO_MAX_PACKET + 3) / 4,
+    PACKET_WORDS = USB_HIGH_SPEED_PACKET / 4,
+    HIGH_SPEED_TRIAL_MS = 10000,
     RESET_TIMEOUT_MS = 100,
     SPACE_TIMEOUT_MS = 100,
     PHY_SETTLE_US = 5,
@@ -121,11 +122,21 @@ static const GrfWrite PHY_ON_SECOND[] = {
 static const GrfWrite PHY_OFF[] = {
     {0xB4, 0x00010001}, {0xB4, 0x000E0004}, {0xB8, 0x00010001}, {0x98, 0x00040000}};
 
+_Static_assert((int)USB_AUDIO_MAX_PACKET <= (int)USB_HIGH_SPEED_PACKET,
+               "one buffer takes every packet");
+
+/* High speed is tried once per connection; a session that never works falls back to full speed. */
+typedef enum Trial {
+    TRIAL_WAITING,
+    TRIAL_RUNNING,
+    TRIAL_OVER
+} Trial;
+
 static Msc msc;
 /* Word aligned, which is the card driver's fast path. */
 static uint32_t msc_words[MSC_BUFFER_BYTES / 4];
 static uint32_t setup_words[2];
-static uint32_t packet_words[AUDIO_WORDS];
+static uint32_t packet_words[PACKET_WORDS];
 static UsbAudio audio;
 static UsbAudioSink audio_sink;
 static uint32_t in_words[PACKET_WORDS];
@@ -134,6 +145,10 @@ static bool configured;
 static bool in_busy;
 static bool dedicated_fifos;
 static bool running;
+static bool high_speed_failed;
+static Trial trial;
+static uint32_t trial_start;
+static uint32_t bulk_packet;
 
 static uint32_t usb_read(uint32_t offset)
 {
@@ -170,6 +185,12 @@ static void write_grf(const GrfWrite *writes, size_t count)
     for (size_t index = 0; index < count; index++) {
         REG(GRF_BASE + writes[index].offset) = writes[index].value;
     }
+}
+
+/* USB audio is a full-speed class here; file transfer uses high speed until it has failed once. */
+static bool high_speed_wanted(void)
+{
+    return audio_sink == NULL && !high_speed_failed;
 }
 
 static bool wait_clear(uint32_t offset, uint32_t bits, uint32_t timeout_ms)
@@ -240,7 +261,8 @@ static bool reset_core(void)
     delay_ms(CLOCK_GATE_MS);
     usb_write(PCGCCTL, 0);
     set_bits(GAHBCFG, GAHBCFG_TX_EMPTY_LEVEL);
-    usb_write(DCFG, (usb_read(DCFG) & ~DCFG_CLEARED_BITS) | DCFG_FULL_SPEED);
+    usb_write(DCFG, (usb_read(DCFG) & ~DCFG_CLEARED_BITS) |
+                        (high_speed_wanted() ? 0 : DCFG_FULL_SPEED));
     uint32_t depth = usb_read(GHWCFG3) >> HWCFG3_DEPTH_SHIFT;
     dedicated_fifos = (usb_read(GHWCFG4) & HWCFG4_DEDICATED_FIFOS) != 0;
     if (dedicated_fifos && depth >= DEDICATED_MINIMUM_DEPTH) {
@@ -279,7 +301,7 @@ static void arm_setup(void)
 
 static void arm_bulk_out(void)
 {
-    usb_write(out_control(BULK) + 0x10u, ONE_PACKET | USB_PACKET);
+    usb_write(out_control(BULK) + 0x10u, ONE_PACKET | bulk_packet);
     set_bits(out_control(BULK), EP_ENABLE | EP_CLEAR_NAK);
 }
 
@@ -369,8 +391,8 @@ static void retry_missed_audio_frame(void)
 static void activate_bulk(void)
 {
     uint32_t tx_fifo = dedicated_fifos ? 1u << EP_TX_FIFO_SHIFT : 0;
-    usb_write(in_control(BULK), USB_PACKET | tx_fifo | EP_BULK_ACTIVE);
-    usb_write(out_control(BULK), USB_PACKET | EP_BULK_ACTIVE);
+    usb_write(in_control(BULK), bulk_packet | tx_fifo | EP_BULK_ACTIVE);
+    usb_write(out_control(BULK), bulk_packet | EP_BULK_ACTIVE);
     set_bits(DAINTMSK, DAINT_EP1);
     set_bits(DCTL, DCTL_CLEAR_GLOBAL_IN_NAK);
     in_busy = false;
@@ -473,7 +495,7 @@ static void handle_receive(void)
         read_fifo(setup_words, 2, count);
         setup_pending = true;
     } else if (type == PACKET_OUT_DATA) {
-        read_fifo(packet_words, AUDIO_WORDS, count);
+        read_fifo(packet_words, PACKET_WORDS, count);
         const uint8_t *bytes = (const uint8_t *)packet_words;
         UsbAudioFormat format;
         if (audio_sink != NULL) {
@@ -482,7 +504,7 @@ static void handle_receive(void)
             }
             return;
         }
-        uint32_t length = count < USB_PACKET ? count : USB_PACKET;
+        uint32_t length = count < bulk_packet ? count : bulk_packet;
         if (endpoint == BULK && length > 0) {
             msc_receive(&msc, bytes, length);
         }
@@ -536,7 +558,7 @@ static void pump_bulk_in(void)
         return;
     }
     uint32_t length = 0;
-    if (msc_next_in(&msc, (uint8_t *)in_words, USB_PACKET, &length)) {
+    if (msc_next_in(&msc, (uint8_t *)in_words, bulk_packet, &length)) {
         in_busy = send(BULK, (const uint8_t *)in_words, length);
     }
 }
@@ -568,6 +590,9 @@ static bool connect(void)
     configured = false;
     in_busy = false;
     setup_pending = false;
+    bulk_packet = USB_PACKET;
+    trial = high_speed_wanted() ? TRIAL_WAITING : TRIAL_OVER;
+    usb_device_speed(high_speed_wanted(), false);
     power_up();
     if (!reset_core()) {
         power_down();
@@ -580,6 +605,25 @@ static bool connect(void)
     return true;
 }
 
+static void take_speed(void)
+{
+    bool high = high_speed_wanted() && (usb_read(DSTS) & DSTS_SPEED_MASK) == 0;
+    bulk_packet = high ? USB_HIGH_SPEED_PACKET : USB_PACKET;
+    usb_device_speed(high_speed_wanted(), high);
+}
+
+/* Working means configured and past a second command, which shows the first reply arrived. */
+static void judge_high_speed(void)
+{
+    if (configured && msc_commands(&msc) >= 2) {
+        trial = TRIAL_OVER;
+    } else if (millis() - trial_start > HIGH_SPEED_TRIAL_MS) {
+        high_speed_failed = true;
+        power_down();
+        running = connect();
+    }
+}
+
 void usb_poll(void)
 {
     if (!running) {
@@ -588,8 +632,13 @@ void usb_poll(void)
     uint32_t events = usb_read(GINTSTS);
     if ((events & GINT_USB_RESET) != 0) {
         handle_reset();
+        if (trial == TRIAL_WAITING) {
+            trial = TRIAL_RUNNING;
+            trial_start = millis();
+        }
     }
     if ((events & GINT_ENUMERATION_DONE) != 0) {
+        take_speed();
         arm_setup();
         usb_write(GINTSTS, GINT_ENUMERATION_DONE);
     }
@@ -606,6 +655,9 @@ void usb_poll(void)
         retry_missed_audio_frame();
     }
     pump_bulk_in();
+    if (trial == TRIAL_RUNNING) {
+        judge_high_speed();
+    }
 }
 
 void usb_stop(void)
