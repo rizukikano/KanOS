@@ -109,6 +109,7 @@ enum {
     CMD_READ_MULTIPLE = 18,
     CMD_SEND_STATUS = 13,
     CMD_WRITE_SINGLE = 24,
+    CMD_WRITE_MULTIPLE = 25,
     WRITE_SETTLE_TIMEOUT_MS = 1000,
     BLOCK_BYTES = 512,
     BLOCK_WORDS = BLOCK_BYTES / 4,
@@ -390,19 +391,22 @@ bool sdmmc_read(void *context, uint32_t lba, uint32_t count, void *buffer)
     return stop_transmission() && read;
 }
 
+/* The time limit is per pause: a card may stop between the blocks of a long write. */
 static bool fill_fifo(const uint8_t *in, uint32_t words)
 {
     uint32_t sent = 0;
-    uint32_t start = millis();
+    uint32_t progress = millis();
     while (sent < words) {
         uint32_t failures = INT_DATA_ERRORS | INT_RESPONSE_ERROR | INT_RESPONSE_TIMEOUT;
-        if ((mmc_read(MMC_RINTSTS) & failures) != 0 || millis() - start > DATA_TIMEOUT_MS) {
+        uint32_t now = millis();
+        if ((mmc_read(MMC_RINTSTS) & failures) != 0 || now - progress > DATA_TIMEOUT_MS) {
             return false;
         }
         while (sent < words && (mmc_read(MMC_STATUS) & STATUS_FIFO_FULL) == 0) {
             const uint8_t *bytes = in + 4u * sent++;
             mmc_write(MMC_FIFO, (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
                                     (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24);
+            progress = now;
         }
     }
     return true;
@@ -422,24 +426,34 @@ static bool wait_for_transfer_state(void)
     return false;
 }
 
-bool sdmmc_write(void *context, uint32_t lba, const void *buffer)
+bool sdmmc_write_sectors(void *context, uint32_t lba, uint32_t count, const void *buffer)
 {
     (void)context;
-    if (!drive->ready || lba >= drive->card.sectors || !prepare_fifo()) {
+    if (!drive->ready || count == 0 || lba >= drive->card.sectors ||
+        count > drive->card.sectors - lba || !prepare_fifo()) {
         return false;
     }
     mmc_write(MMC_BLKSIZ, BLOCK_BYTES);
-    mmc_write(MMC_BYTCNT, BLOCK_BYTES);
+    mmc_write(MMC_BYTCNT, BLOCK_BYTES * count);
     mmc_write(MMC_RINTSTS, INT_ALL);
     mmc_write(MMC_CMDARG, sd_block_address(&drive->card, lba));
-    mmc_write(MMC_CMD,
-              CMD_BASE | CMD_DATA | CMD_WRITE | CMD_CHECK_CRC | CMD_RESPONSE | CMD_WRITE_SINGLE);
-    bool ok = wait_clear(MMC_CMD, CMD_START, COMMAND_TIMEOUT_MS) && fill_fifo(buffer, BLOCK_WORDS) &&
+    mmc_write(MMC_CMD, CMD_BASE | CMD_DATA | CMD_WRITE | CMD_CHECK_CRC | CMD_RESPONSE |
+                           (count == 1 ? CMD_WRITE_SINGLE : CMD_WRITE_MULTIPLE));
+    bool ok = wait_clear(MMC_CMD, CMD_START, COMMAND_TIMEOUT_MS) &&
+              fill_fifo(buffer, BLOCK_WORDS * count) &&
               wait_set(MMC_RINTSTS, INT_DATA_OVER | INT_DATA_ERRORS, DATA_TIMEOUT_MS) &&
               (mmc_read(MMC_RINTSTS) & INT_DATA_ERRORS) == 0;
     mmc_write(MMC_RINTSTS, INT_ALL);
+    if (count > 1) {
+        ok = stop_transmission() && ok;
+    }
     return wait_clear(MMC_STATUS, STATUS_CARD_BUSY, BUSY_TIMEOUT_MS) && wait_for_transfer_state() &&
            ok;
+}
+
+bool sdmmc_write(void *context, uint32_t lba, const void *buffer)
+{
+    return sdmmc_write_sectors(context, lba, 1, buffer);
 }
 
 static bool mmc_send(uint8_t index, uint32_t argument, SdResponse response, uint32_t words[4])
