@@ -44,7 +44,8 @@ depends on the screen.
 | Wheel | Move up and down |
 | OK tap | Open or select the highlighted row |
 | OK double press | On Home: next category. On an opened page: go back one screen. On the first screen of All songs, Playlist and Settings: jump to the bottom bar, and back |
-| OK triple press | Go to Home from any page, Now Playing included. Inside a Home list: back to its top. At the top of Home: jump to the bottom bar, and back |
+| OK triple press | Go to Home from any page, Now Playing included. On Home: jump to the bottom bar, and back to the same place in the list |
+| OK 4 presses | On Home, in Albums or Artists: jump to a letter. The wheel picks it, OK jumps, a double press or hold closes it |
 | OK hold | Open Now Playing |
 | OK hold on a song | While music is playing: play that song next. Hold again: move it to the end of the queue |
 
