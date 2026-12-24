@@ -132,7 +132,6 @@ static bool configured;
 static bool in_busy;
 static bool dedicated_fifos;
 static bool running;
-static UsbTrace trace;
 
 static uint32_t usb_read(uint32_t offset)
 {
@@ -381,7 +380,6 @@ static void clear_halt(uint16_t endpoint)
     uint32_t number = endpoint & 0x0Fu;
     uint32_t control = (endpoint & 0x80u) != 0 ? in_control(number) : out_control(number);
     usb_write(control, (usb_read(control) & ~EP_STALL) | EP_SET_DATA0);
-    trace.halts_cleared++;
     msc_halt_cleared(&msc, (uint8_t)endpoint);
 }
 
@@ -418,8 +416,6 @@ static void apply(UsbReply reply)
 static void process_setup(void)
 {
     UsbSetup setup = usb_setup_parse((const uint8_t *)setup_words);
-    trace.setups++;
-    trace.last_request = setup.request;
     UsbReply reply = audio_sink != NULL ? usb_audio_setup(&audio, setup) : usb_device_setup(setup);
     setup_pending = false;
     apply(reply);
@@ -457,7 +453,6 @@ static void handle_reset(void)
         }
     }
     flush_fifos();
-    trace.resets++;
     configured = false;
     in_busy = false;
     msc_reset(&msc);
@@ -486,12 +481,8 @@ static void handle_receive(void)
             return;
         }
         uint32_t length = count < USB_PACKET ? count : USB_PACKET;
-        if (endpoint == BULK && length == 31 && bytes[0] == 'U' && bytes[1] == 'S') {
-            trace.commands++;
-            trace.last_opcode = bytes[15];
-        }
         if (endpoint == BULK && length > 0) {
-            msc_receive(&msc, (const uint8_t *)packet_words, length);
+            msc_receive(&msc, bytes, length);
         }
     }
 }
@@ -539,17 +530,12 @@ static void pump_bulk_in(void)
         return;
     }
     if (msc_take_stall_in(&msc)) {
-        trace.stalls++;
         set_bits(in_control(BULK), EP_STALL);
         return;
     }
     uint32_t length = 0;
     if (msc_next_in(&msc, (uint8_t *)in_words, USB_PACKET, &length)) {
         in_busy = send(BULK, (const uint8_t *)in_words, length);
-        trace.in_packets++;
-        if (length == 13 && in_words[0] == 0x53425355u) {
-            trace.last_status = ((const uint8_t *)in_words)[12];
-        }
     }
 }
 
@@ -638,11 +624,4 @@ bool usb_configured(void)
 bool usb_ejected(void)
 {
     return msc_ejected(&msc);
-}
-
-UsbTrace usb_trace(void)
-{
-    UsbTrace copy = trace;
-    copy.msc_state = msc.state;
-    return copy;
 }
