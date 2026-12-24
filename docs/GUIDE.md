@@ -45,7 +45,7 @@ depends on the screen.
 | OK tap | Open or select the highlighted row |
 | OK double press | On Home: next category. On an opened page: go back one screen. On the first screen of All songs, Playlist and Settings: jump to the bottom bar, and back |
 | OK triple press | Go to Home from any page, Now Playing included. On Home: jump to the bottom bar, and back to the same place in the list |
-| OK 4 presses | On Home, in Albums or Artists: jump to a letter. The wheel picks it, OK jumps, a double press or hold closes it |
+| OK 4 presses | Search by letter. The wheel picks it, a double press or hold closes the box. On Home, in Albums or Artists, OK jumps to that letter. In All songs, OK opens a page with every song whose title starts with it; a double press goes back |
 | OK hold | Open Now Playing |
 | OK hold on a song | While music is playing: play that song next. Hold again: move it to the end of the queue |
 
@@ -123,7 +123,7 @@ screen. The bottom bar has four tabs:
 - **Home**: the categories side by side on top (the current one in a pill), then the list. An OK double press moves to the next category:
   Albums, Artists, Genres, Recent (recently played), Favorites, then back to Albums. Artists open a list of
   their albums, albums and genres open their songs. Favorites lists liked albums, then liked songs.
-- **All songs**: Shuffle all (1,024 songs picked evenly from the whole library), then every song (the first 1,024).
+- **All songs**: Shuffle all (1,024 songs picked evenly from the whole library), then every song (the first 1,024). Letter search (OK 4 presses) covers the whole library.
 - **Playlist**: the `.m3u` and `.m3u8` files on the card.
 - **Settings**.
 
@@ -382,10 +382,10 @@ first core.
 
 Needs `arm-none-eabi-gcc` (found in `..\toolchains\xpack-*` or on `PATH`) and Python 3.8+.
 
-`python build.py --standalone --version 258` writes `out\DP3_V258_standalone.IMG` and the card files in
+`python build.py --standalone --version 259` writes `out\DP3_V259_standalone.IMG` and the card files in
 `out\sdcard\`. The standalone container (`tools/pack.py`) contains no Fosi file and is the only one
 with room for the current code. `python tools\make_extra_font.py` and `python tools\make_boot_animation.py`
-write the other two card files. `python tools\release.py --version 247 --name <name>` then packs
+write the other two card files. `python tools\release.py --version 259 --name <name>` then packs
 the release download, `out\kanofw-<name>.zip`, with the image in it as `kanofw.img`.
 
 Regenerate fonts and icons after changing `tools/make_fonts.py`: `python tools\make_fonts.py`. From a

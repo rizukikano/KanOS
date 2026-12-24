@@ -75,7 +75,7 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 | OK tap / hold | Select (play, pause) / open or close Now Playing |
 | OK double press | Home: next category. Other pages: back. Now Playing: menu |
 | OK triple press | Go to Home. On Home: bottom bar |
-| OK 4 presses | On Home, in Albums or Artists: jump to a letter |
+| OK 4 presses | Search by letter, in Albums and Artists on Home and in All songs |
 | VOL+ / VOL- tap | Volume |
 | VOL- / VOL+ hold | Next / previous song |
 | Power tap / hold | Screen off / power off |
@@ -88,7 +88,7 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 ## More
 
 - [Full guide](docs/GUIDE.md): all controls, every feature, building and testing
-- Build: `python build.py --standalone --version 258`
+- Build: `python build.py --standalone --version 259`
 
 ## License
 
