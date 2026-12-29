@@ -58,6 +58,7 @@ static int next_saved;
 static bool powered;
 static bool enabled;
 static bool auto_reconnect;
+static bool user_disconnect;
 static bool was_connected;
 static bool route_on;
 static bool save_requested;
@@ -197,7 +198,8 @@ static void follow_connection(uint32_t now)
     if (connected && !was_connected) {
         remember_connected();
     } else if (!connected && was_connected) {
-        auto_reconnect = true;
+        auto_reconnect = !user_disconnect;
+        user_disconnect = false;
         last_attempt_ms = now | 1u;
     }
     was_connected = connected;
@@ -341,6 +343,16 @@ WirelessEntry wireless_list_entry(int index)
     return entry;
 }
 
+/* A disconnect the user asked for must not be followed by an automatic reconnect. */
+static void disconnect_by_user(void)
+{
+    BtFrame frame;
+    if (bt_disconnect(&radio_link, millis(), &frame)) {
+        user_disconnect = true;
+        send(&frame);
+    }
+}
+
 void wireless_choose(int index)
 {
     BtDevice device;
@@ -351,15 +363,26 @@ void wireless_choose(int index)
     BtFrame frame;
     const BtDevice *connected = bt_connected_device(&radio_link);
     if (connected != NULL && same_address(connected->address, device.address)) {
-        auto_reconnect = false;
-        if (bt_disconnect(&radio_link, millis(), &frame)) {
-            send(&frame);
-        }
+        disconnect_by_user();
         return;
     }
     if (bt_connect(&radio_link, &device, is_saved, millis(), &frame)) {
         send(&frame);
     }
+}
+
+bool wireless_forget(int index)
+{
+    if (index < 0 || index >= saved_count) {
+        return false;
+    }
+    const BtDevice *connected = bt_connected_device(&radio_link);
+    if (connected != NULL && same_address(connected->address, saved[index].address)) {
+        disconnect_by_user();
+    }
+    memmove(&saved[index], &saved[index + 1], (size_t)(--saved_count - index) * sizeof saved[0]);
+    save_requested = true;
+    return true;
 }
 
 bool wireless_connected_name(char *name, int capacity)

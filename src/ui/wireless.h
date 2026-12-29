@@ -31,4 +31,5 @@ void wireless_scan(void);
 int wireless_list_count(void);
 WirelessEntry wireless_list_entry(int index);
 void wireless_choose(int index);
+bool wireless_forget(int index);
 bool wireless_connected_name(char *name, int capacity);

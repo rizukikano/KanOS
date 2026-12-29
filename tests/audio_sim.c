@@ -143,6 +143,11 @@ void wireless_choose(int index)
     connected_entry = connected_entry == index ? -1 : index;
 }
 
+bool wireless_forget(int index)
+{
+    return index < 2;
+}
+
 bool wireless_connected_name(char *name, int capacity)
 {
     if (connected_entry < 0) {
