@@ -37,20 +37,27 @@ Recovery mode kept working after every image that failed to boot during developm
 The player has a scroll wheel, an **OK** button, **VOL+** and **VOL-**, and **Power**. What a key does
 depends on the screen.
 
+OK has three gestures, and they mean the same everywhere: **tap** does the highlighted thing, **double
+press** goes back, **hold** shows what else can be done with the highlighted row.
+
 ### Lists and menus (Home, All songs, Playlist, Settings, album pages)
 
 | Key | Action |
 |---|---|
 | Wheel | Move up and down |
 | OK tap | Open or select the highlighted row |
-| OK double press | On Home: next category. On an opened page: go back one screen. On the first screen of All songs, Playlist and Settings: jump to the bottom bar, and back |
-| OK triple press | Go to Home from any page, Now Playing included. On Home: jump to the bottom bar, and back to the same place in the list |
-| OK 4 presses | Search by letter. The wheel picks it, a double press or hold closes the box. On Home, in Albums or Artists, OK jumps to that letter. In All songs, OK opens a page with every song whose title starts with it; a double press goes back |
-| OK hold | Open Now Playing |
-| OK hold on a song | While music is playing: play that song next. Hold again: move it to the end of the queue |
+| OK double press | Go back one screen. On the first screen of All songs, Playlist and Settings: jump to the bottom bar, and back. On Home: the categories, then the bottom bar, then back to the list |
+| OK hold on a song | A menu: Play next, Add to end of queue (once a song is loaded), Add to favorites. A double press or another hold closes it |
+| OK hold on a saved Bluetooth device | A menu: Forget device |
+| OK hold on the playing song, or on any other row | Open Now Playing |
 
-The category names on Home are a label: the wheel does not stop on them.
-A double press acts about 0.3 s after the second press, because the player waits for a third one.
+To change the category on Home, double press anywhere in the list (or press OK on the category row), turn the
+wheel either way, and press OK to enter the list. Below the categories, Albums and Artists have a
+**Find by letter** row (All songs has one under Shuffle all). OK on it opens a letter box: the wheel picks, OK
+jumps (Albums and Artists) or opens a page with every song whose title starts with that letter (All songs), a
+double press or hold closes the box. Home opens on its first album; wheel up reaches Find by letter and the categories.
+A tap acts about 0.3 s after the release, because the player waits to see whether a second press follows; a double
+press acts at once.
 
 ### Now Playing
 
@@ -58,9 +65,8 @@ A double press acts about 0.3 s after the second press, because the player waits
 |---|---|
 | Wheel | Seek. The first step shows a marker on the seek bar, each further step moves it 5 s, and the song jumps there 0.8 s after the wheel stops. Turn back to the start to cancel |
 | OK tap | Play / pause |
-| OK double press | Open the menu: Add to favorites, Shuffle, Repeat, Up next, the album's songs |
-| OK triple press | Go to Home; the music keeps playing |
-| OK hold | Close Now Playing |
+| OK double press | Back: close Now Playing, the music keeps playing |
+| OK hold | Open the menu: Add to favorites, Shuffle, Repeat, Up next, the album's songs. Hold again to close it |
 
 ### Lock screen and screen off
 
@@ -75,8 +81,8 @@ A double press acts about 0.3 s after the second press, because the player waits
 | Key | Action |
 |---|---|
 | VOL+ / VOL- tap | Volume |
-| VOL+ hold | Previous song |
-| VOL- hold | Next song |
+| VOL+ hold | Next song |
+| VOL- hold | Previous song |
 
 The volume changes when the key is released, so a hold never also changes the volume. With no music
 loaded there is nothing to skip, and holding a volume key changes the volume continuously.
@@ -120,16 +126,16 @@ long title the gain label gives way first.
 Every list is one vertical column of text rows; album art appears only in Now Playing and on the lock
 screen. The bottom bar has four tabs:
 
-- **Home**: the categories side by side on top (the current one in a pill), then the list. An OK double press moves to the next category:
-  Albums, Artists, Genres, Recent (recently played), Favorites, then back to Albums. Artists open a list of
+- **Home**: the categories side by side on top (the current one in a pill), then the list. A double press and the
+  wheel change the category: Albums, Artists, Genres, Recent (recently played), Favorites, and around. Artists open a list of
   their albums, albums and genres open their songs. Favorites lists liked albums, then liked songs.
-- **All songs**: Shuffle all (1,024 songs picked evenly from the whole library), then every song (the first 1,024). Letter search (OK 4 presses) covers the whole library.
+- **All songs**: Shuffle all (1,024 songs picked evenly from the whole library), then every song (the first 1,024). Letter search (the **Find by letter** row) covers the whole library.
 - **Playlist**: the `.m3u` and `.m3u8` files on the card.
 - **Settings**.
 
 Album, artist, genre and playlist pages have a round Shuffle button beside the title, and album pages a
 Favorite button too. A page opens on its first row; turn the wheel up to reach the buttons. Pressing OK on
-a song plays the list from there. OK hold opens or closes Now Playing.
+a song plays the list from there. OK hold on the playing song opens Now Playing.
 
 ## Updating
 
@@ -272,7 +278,9 @@ sample is dropped or repeated to stay in step. Music on the card can't play whil
 
 Settings → Connections → **Bluetooth**. Turn it on, choose **Search for devices**, put the headphones in pairing
 mode and pick them in the list. Paired devices are saved (up to 6, in `kanofw.sav`) and the player
-reconnects to them after power-on while Bluetooth is on. While connected, music goes to the headphones
+reconnects to them after power-on while Bluetooth is on. Pick the connected device to disconnect it (it
+stays saved and does not reconnect by itself until the next power-on); OK hold on a saved device opens a menu with Forget device.
+While connected, music goes to the headphones
 (the player's own DAC is switched out); the volume keys then work digitally, so the headphones'
 own volume still applies. The Bluetooth module does the A2DP work itself; the firmware only sends it
 short serial commands and hands it the same I2S audio. Pausing fades the sound out in about 15 ms.
@@ -294,9 +302,9 @@ rescan.
 
 On Now Playing, the list icon in the top-right corner (one wheel click past Repeat) opens **Up
 next**: the playing song first, then everything queued after it. Tap a song to play from there
-(the songs before it are skipped), hold OK on a song to remove it from the queue, hold OK on the
-playing song or double-press OK to go back. Holding OK on a song row anywhere else still adds it
-to play next.
+(the songs before it are skipped), hold OK on a song for a menu with Remove from queue, hold OK on the
+playing song to open Now Playing, or double-press OK to go back. Holding OK on a song in any other
+list opens the same menu with Play next and Add to end of queue.
 
 ## Gapless playback
 
@@ -382,10 +390,10 @@ first core.
 
 Needs `arm-none-eabi-gcc` (found in `..\toolchains\xpack-*` or on `PATH`) and Python 3.8+.
 
-`python build.py --standalone --version 259` writes `out\DP3_V259_standalone.IMG` and the card files in
+`python build.py --standalone --version 260` writes `out\DP3_V260_standalone.IMG` and the card files in
 `out\sdcard\`. The standalone container (`tools/pack.py`) contains no Fosi file and is the only one
 with room for the current code. `python tools\make_extra_font.py` and `python tools\make_boot_animation.py`
-write the other two card files. `python tools\release.py --version 259 --name <name>` then packs
+write the other two card files. `python tools\release.py --version 260 --name <name>` then packs
 the release download, `out\kanofw-<name>.zip`, with the image in it as `kanofw.img`.
 
 Regenerate fonts and icons after changing `tools/make_fonts.py`: `python tools\make_fonts.py`. From a
@@ -398,7 +406,7 @@ All use `zig cc` from `..\toolchains\.venv` (`pip install ziglang`).
 
 | Command | What it checks |
 |---|---|
-| `python tests\run_unit.py` | Play queue (shuffle, repeat, skip), OK-button tap/double/triple/hold with debounce, text formatting, SD card identification against a simulated card |
+| `python tests\run_unit.py` | Play queue (shuffle, repeat, skip), OK-button tap/double/hold with debounce, text formatting, SD card identification against a simulated card |
 | `python tests\test_fat.py` | FAT16, FAT32 and exFAT reader against generated disk images, including Unicode names and fragmented files (78 cases) |
 | `python tests\test_tags.py` | Tag reader: FLAC Vorbis comments and pictures, ID3v2.2/2.3/2.4 (Latin-1, UTF-16, UTF-8), ID3v1, MP3 Xing/CBR duration, WAV; ~380 truncated or corrupted files with no out-of-range read |
 | `python tests\test_index.py` | Library indexer on FAT32 and exFAT images: album grouping, disc/track order, compilations, untagged files, hidden folders, full-index truncation |

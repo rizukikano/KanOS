@@ -4,7 +4,7 @@
 
 **Your Fosi DAP Neo, with firmware written from scratch.**
 
-### [Download 1.2-beta](https://github.com/rizukikano/KanOS/releases/tag/1.2-beta)
+### [Download 1.3-beta](https://github.com/rizukikano/KanOS/releases/tag/1.3-beta)
 
 [Install](#install) · [Controls](#basic-controls) · [Full guide](docs/GUIDE.md)
 
@@ -28,7 +28,7 @@ Formerly kanofw. File names keep the old name, so your settings survive updates.
 > [!WARNING]
 > **Beta.** It has had little time on a player. Keep a way [back to stock](#back-to-stock).
 
-Download `kanofw-1.2-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.2-beta) and unzip it.
+Download `kanofw-1.3-beta.zip` from the [latest release](https://github.com/rizukikano/KanOS/releases/tag/1.3-beta) and unzip it.
 
 ### From Fosi's firmware, without a driver
 
@@ -72,12 +72,11 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 | Key | Action |
 |---|---|
 | Wheel | Move; seek on Now Playing |
-| OK tap / hold | Select (play, pause) / open or close Now Playing |
-| OK double press | Home: next category. Other pages: back. Now Playing: menu |
-| OK triple press | Go to Home. On Home: bottom bar |
-| OK 4 presses | Search by letter, in Albums and Artists on Home and in All songs |
+| OK tap | Select (play, pause) |
+| OK double press | Back. On a first screen: the bottom bar, and back. On Home: first the categories (wheel picks, OK opens) |
+| OK hold | Options of the highlighted song or device; Now Playing's menu; otherwise open Now Playing |
 | VOL+ / VOL- tap | Volume |
-| VOL- / VOL+ hold | Next / previous song |
+| VOL+ / VOL- hold | Next / previous song |
 | Power tap / hold | Screen off / power off |
 
 ## Known issues
@@ -88,7 +87,7 @@ Follow the community [Fosi DAP Neo Restore Tool](https://github.com/danielNZ27/F
 ## More
 
 - [Full guide](docs/GUIDE.md): all controls, every feature, building and testing
-- Build: `python build.py --standalone --version 259`
+- Build: `python build.py --standalone --version 260`
 
 ## License
 
