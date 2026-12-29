@@ -52,7 +52,14 @@ typedef enum Action {
     ACTION_TOGGLE_LIKE,
     ACTION_TOGGLE_SHUFFLE,
     ACTION_CYCLE_REPEAT,
-    ACTION_OPEN_QUEUE
+    ACTION_OPEN_QUEUE,
+    ACTION_CATEGORIES,
+    ACTION_SEARCH_LETTER,
+    ACTION_QUEUE_NEXT,
+    ACTION_QUEUE_LAST,
+    ACTION_QUEUE_REMOVE,
+    ACTION_ROW_LIKE,
+    ACTION_FORGET_DEVICE
 } Action;
 
 typedef enum Setting {
@@ -148,6 +155,7 @@ bool app_root_view(const View *view);
 Rect app_viewport(const App *app);
 void app_view_tracks(const App *app, const View *view, TrackList *list);
 const char *app_view_title(const App *app, const View *view);
+int app_row_track(const App *app, const View *view);
 const char *app_category_name(int category);
 const char *app_settings_name(int page);
 

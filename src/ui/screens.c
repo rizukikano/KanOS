@@ -107,9 +107,12 @@ static void category_row(Ui *ui)
     shift = shift > total - room ? total - room : shift;
     shift = shift < 0 ? 0 : shift;
     Rect screen;
-    if (!ui_deco(ui, (Rect){MARGIN, PILL_Y, room, PILL_H}, -1, &screen)) {
+    bool focused;
+    if (!ui_item(ui, (Rect){MARGIN, PILL_Y, room, PILL_H}, -1, ITEM_ACTION, ACTION_CATEGORIES,
+                 &screen, &focused)) {
         return;
     }
+    focused = focused || (ui->app->nav_focused && ui->app->nav_focus == 0);
     Rect outer = ui->canvas->clip;
     int top = screen.y > outer.y ? screen.y : outer.y;
     int bottom = screen.y + screen.h < outer.y + outer.h ? screen.y + screen.h : outer.y + outer.h;
@@ -119,7 +122,7 @@ static void category_row(Ui *ui)
         Rect chip = {x, screen.y, widths[category], PILL_H};
         bool current = category == selected;
         if (current) {
-            gfx_round_rect(ui->canvas, chip, PILL_H / 2, COLOR_TEXT);
+            gfx_round_rect(ui->canvas, chip, PILL_H / 2, focused ? COLOR_ACCENT : COLOR_TEXT);
         }
         gfx_text(ui->canvas, &FONT_LABEL, chip.x + PAD,
                  chip.y + (PILL_H - FONT_LABEL.line_height) / 2, category_label(category),
@@ -139,11 +142,13 @@ static void build_home(Ui *ui)
     TrackList list;
     switch (ui->app->home_category) {
     case HOME_ALBUMS:
+        y = action_row(ui, y, ACTION_SEARCH_LETTER, "Find by letter");
         for (int album = 0; album < library_album_count(); album++) {
             y = album_row(ui, y, album);
         }
         break;
     case HOME_ARTISTS:
+        y = action_row(ui, y, ACTION_SEARCH_LETTER, "Find by letter");
         for (int artist = 0; artist < library_artist_count(); artist++) {
             y = artist_row(ui, y, artist);
         }
@@ -183,6 +188,7 @@ static void build_songs(Ui *ui)
         return;
     }
     int y = action_row(ui, 0, ACTION_SHUFFLE_ALL, "Shuffle all");
+    y = action_row(ui, y, ACTION_SEARCH_LETTER, "Find by letter");
     TrackList list;
     app_view_tracks(ui->app, ui->view, &list);
     bottom_padding(ui, track_rows(ui, y, &list, false));
@@ -301,7 +307,7 @@ static void build_tracks(Ui *ui)
     char line[48];
     bool queue = (ui->view->arg & 0xF) == SOURCE_QUEUE;
     text_format(line, sizeof line,
-                queue ? "%d songs \xE2\x80\xA2 hold to remove" : list.count == 1 ? "%d song" : "%d songs",
+                queue ? "%d songs \xE2\x80\xA2 hold for options" : list.count == 1 ? "%d song" : "%d songs",
                 list.count);
     int y = heading(ui, app_view_title(ui->app, ui->view), line, NULL, !queue && list.count > 0);
     bottom_padding(ui, track_rows(ui, y, &list, false));
@@ -324,6 +330,30 @@ static void build_player_menu(Ui *ui)
     TrackList list;
     app_view_tracks(ui->app, ui->view, &list);
     bottom_padding(ui, track_rows(ui, y, &list, true));
+}
+
+/* Hold on a song or a saved device: what can be done with that one row. */
+static void build_row_menu(Ui *ui)
+{
+    const App *app = ui->app;
+    int target = ROW_ARG_TARGET(ui->view->arg);
+    int track = app_row_track(app, ui->view);
+    ui_section(ui, 0, app_view_title(app, ui->view));
+    int y = SECTION_GAP;
+    if (target == ROW_DEVICE) {
+        y = action_row(ui, y, ACTION_FORGET_DEVICE, "Forget device");
+    } else {
+        if (target == ROW_TRACK && app_has_player(app)) {
+            y = action_row(ui, y, ACTION_QUEUE_NEXT, "Play next");
+            y = action_row(ui, y, ACTION_QUEUE_LAST, "Add to end of queue");
+        }
+        if (target == ROW_QUEUE_TRACK && ROW_ARG_VALUE(ui->view->arg) > app->player.queue.position) {
+            y = action_row(ui, y, ACTION_QUEUE_REMOVE, "Remove from queue");
+        }
+        y = action_row(ui, y, ACTION_ROW_LIKE,
+                       app_is_liked(app, track) ? "Remove from favorites" : "Add to favorites");
+    }
+    bottom_padding(ui, y);
 }
 
 static void brightness_row(Ui *ui, int y)
@@ -822,6 +852,9 @@ void screen_build(Ui *ui)
         break;
     case VIEW_PLAYER_MENU:
         build_player_menu(ui);
+        break;
+    case VIEW_ROW_MENU:
+        build_row_menu(ui);
         break;
     default:
         break;

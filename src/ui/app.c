@@ -192,6 +192,9 @@ const char *app_view_title(const App *app, const View *view)
         return "USB";
     case VIEW_PLAYER_MENU:
         return "Now playing";
+    case VIEW_ROW_MENU:
+        return ROW_ARG_TARGET(view->arg) == ROW_DEVICE ? "Forget this device?"
+                                                       : library_track_title(app_row_track(app, view));
     case VIEW_TRACKS:
         switch (view->arg & 0xF) {
         case SOURCE_LIKED:
@@ -212,6 +215,20 @@ const char *app_view_title(const App *app, const View *view)
     default:
         return "Now playing";
     }
+}
+
+int app_row_track(const App *app, const View *view)
+{
+    const Queue *queue = &app->player.queue;
+    int target = ROW_ARG_TARGET(view->arg);
+    int value = ROW_ARG_VALUE(view->arg);
+    if (target == ROW_TRACK) {
+        return value;
+    }
+    if (target == ROW_QUEUE_TRACK && value < queue->count) {
+        return queue->order[value];
+    }
+    return -1;
 }
 
 const char *app_settings_name(int page)
@@ -305,12 +322,14 @@ static void show_toast(App *app, const char *text)
     app->toast_until = app->now + TOAST_SHOW_MS;
 }
 
-/* Album, artist and song pages open on their first row, below the buttons beside the title. */
+/* Album, artist, song and Home pages open on their first row, below the buttons beside the title
+   (Home: the category chip and the letter jump). */
 static void focus_first_row(App *app)
 {
     Ui *ui = &shared_ui;
     View *view = app_view(app);
-    if (view->kind != VIEW_ALBUM && view->kind != VIEW_ARTIST && view->kind != VIEW_TRACKS) {
+    if (view->kind != VIEW_ALBUM && view->kind != VIEW_ARTIST && view->kind != VIEW_TRACKS &&
+        view->kind != VIEW_HOME) {
         return;
     }
     layout(app, ui, NULL);
@@ -346,6 +365,7 @@ static void switch_tab(App *app, int tab)
     app->depth = 1;
     reset_view(&app->views[0], tab < 3 ? (ViewKind)(VIEW_HOME + tab) : VIEW_SETTINGS, 0);
     app->nav_focused = false;
+    focus_first_row(app);
     follow_focus(app);
 }
 
@@ -471,10 +491,57 @@ static void toggle_like(App *app, int track)
 }
 
 static void do_control(App *app, Control control);
+static void open_picker(App *app);
+
+/* The actions of a VIEW_ROW_MENU act on the held row, then close the menu. */
+static void do_row_action(App *app, Action action)
+{
+    static const char *const ADDED[] = {"Queue is full", "Plays next", "Added to the end"};
+    Queue *queue = &app->player.queue;
+    int track = app_row_track(app, app_view(app));
+    const char *done = "Removed from the queue";
+    if (action == ACTION_QUEUE_NEXT) {
+        done = ADDED[queue_add_next(queue, track)];
+    } else if (action == ACTION_QUEUE_LAST) {
+        done = ADDED[queue_add_last(queue, track)];
+    } else if (action == ACTION_QUEUE_REMOVE) {
+        queue_remove(queue, ROW_ARG_VALUE(app_view(app)->arg));
+    } else if (action == ACTION_FORGET_DEVICE) {
+        wireless_forget(ROW_ARG_VALUE(app_view(app)->arg));
+        done = "Device forgotten";
+    }
+    pop_view(app);
+    if (action == ACTION_ROW_LIKE) {
+        toggle_like(app, track);
+    } else {
+        show_toast(app, done);
+    }
+}
+
+/* The wheel turns Home's categories until OK opens the list or a double press moves on. */
+static void focus_categories(App *app)
+{
+    app->nav_focused = true;
+    app->nav_focus = 0;
+    app->views[0].target_y = 0;
+}
 
 static void do_action(App *app, Action action)
 {
     switch (action) {
+    case ACTION_CATEGORIES:
+        focus_categories(app);
+        break;
+    case ACTION_SEARCH_LETTER:
+        open_picker(app);
+        break;
+    case ACTION_QUEUE_NEXT:
+    case ACTION_QUEUE_LAST:
+    case ACTION_QUEUE_REMOVE:
+    case ACTION_ROW_LIKE:
+    case ACTION_FORGET_DEVICE:
+        do_row_action(app, action);
+        break;
     case ACTION_SHUFFLE_ALL:
         shuffle_everything(app);
         break;
@@ -861,7 +928,7 @@ static void finish_pick(App *app, bool jump);
 
 static void select_nav(App *app)
 {
-    switch_tab(app, app->nav_focus - 1);
+    switch_tab(app, app->nav_focus > 0 ? app->nav_focus - 1 : 0);
 }
 
 static void on_select(App *app)
@@ -884,76 +951,72 @@ static void on_select(App *app)
     }
 }
 
-static void toggle_nav(App *app)
-{
-    app->nav_focused = !app->nav_focused;
-    app->nav_focus = app->tab + 1;
-}
-
+/* Double press: one step back everywhere. On a first screen that is the bottom bar, and back;
+   Home stops at its categories on the way. */
 static void on_back(App *app)
 {
     if (app->picking) {
         finish_pick(app, false);
-    } else if (app_view(app)->kind == VIEW_PLAYER) {
-        push_view(app, VIEW_PLAYER_MENU, library_track(app_current_track(app)).album);
     } else if (app->eq_field != 0) {
         app->eq_field = 0;
     } else if (app->adjusting) {
         app->adjusting = false;
     } else if (app->depth > 1) {
         pop_view(app);
-    } else if (!app->nav_focused && app_view(app)->kind == VIEW_HOME) {
-        app->home_category = (app->home_category + 1) % HOME_CATEGORIES;
-        switch_tab(app, 0);
+    } else if (!app->nav_focused && app->tab == 0 && library_track_count() > 0) {
+        focus_categories(app);
     } else {
-        toggle_nav(app);
+        app->nav_focused = !app->nav_focused || app->nav_focus == 0;
+        app->nav_focus = app->tab + 1;
+        follow_focus(app);
     }
 }
 
-/* From any page to Home, and on Home to the bottom bar and back, keeping the place in the list. */
-static void on_home(App *app)
+/* The menu of the highlighted row, if it has options of its own: a song other than the playing
+   one, or a saved device. */
+static bool open_row_menu(App *app)
 {
-    app->picking = false;
-    app->adjusting = false;
-    app->eq_field = 0;
-    if (app->depth > 1 || app->tab != 0) {
-        switch_tab(app, 0);
-    } else {
-        toggle_nav(app);
-    }
-}
-
-static void on_hold(App *app)
-{
-    static const char *const ADDED[] = {"Queue is full", "Plays next", "Added to the end"};
     Item item;
-    if (app->picking) {
-        finish_pick(app, false);
-        return;
+    int arg;
+    if (app->nav_focused || !focused_item(app, &item)) {
+        return false;
     }
-    if (showing_queue(app)) {
-        Queue *queue = &app->player.queue;
-        if (!app->nav_focused && focused_item(app, &item) && item.kind == ITEM_TRACK &&
-            queue_remove(queue, queue->position + item.value)) {
-            show_toast(app, "Removed from the queue");
-            follow_focus(app);
-        } else {
-            pop_view(app);
+    if (item.kind == ITEM_TRACK && showing_queue(app)) {
+        if (item.value == 0) {
+            return false;
         }
-        return;
-    }
-    if (!app->nav_focused && app_has_player(app) && focused_item(app, &item) &&
-        item.kind == ITEM_TRACK) {
+        arg = ROW_ARG(ROW_QUEUE_TRACK, app->player.queue.position + item.value);
+    } else if (item.kind == ITEM_TRACK) {
         TrackList list;
         app_view_tracks(app, app_view(app), &list);
-        if (item.value < list.count && list.tracks[item.value] != app_current_track(app)) {
-            show_toast(app, ADDED[queue_add(&app->player.queue, list.tracks[item.value])]);
-            return;
+        if (item.value >= list.count ||
+            (app_has_player(app) && list.tracks[item.value] == app_current_track(app))) {
+            return false;
         }
+        arg = ROW_ARG(ROW_TRACK, list.tracks[item.value]);
+    } else if (item.kind == ITEM_SETTING && item.value >= SETTING_BT_DEVICE &&
+               item.value < SETTING_EQ_BAND &&
+               wireless_list_entry(item.value - SETTING_BT_DEVICE).saved) {
+        arg = ROW_ARG(ROW_DEVICE, item.value - SETTING_BT_DEVICE);
+    } else {
+        return false;
     }
-    if (app_view(app)->kind == VIEW_PLAYER || app_view(app)->kind == VIEW_PLAYER_MENU) {
+    push_view(app, VIEW_ROW_MENU, arg);
+    return true;
+}
+
+/* Hold: the options of the highlighted row. On Now Playing that is its menu; on a menu it closes
+   the menu; on a row with no options it opens Now Playing. */
+static void on_hold(App *app)
+{
+    ViewKind kind = (ViewKind)app_view(app)->kind;
+    if (app->picking) {
+        finish_pick(app, false);
+    } else if (kind == VIEW_PLAYER) {
+        push_view(app, VIEW_PLAYER_MENU, library_track(app_current_track(app)).album);
+    } else if (kind == VIEW_PLAYER_MENU || kind == VIEW_ROW_MENU) {
         pop_view(app);
-    } else if (app_has_player(app)) {
+    } else if (!open_row_menu(app) && app_has_player(app)) {
         push_view(app, VIEW_PLAYER, 0);
     }
 }
@@ -1090,35 +1153,10 @@ static void move_pick(App *app, int steps)
     show_letter(app, key, skip_article(pick_name(ui, first_with_key(ui, key))));
 }
 
-/* Letter search works on All songs and on the Albums and Artists lists of Home. */
-static bool can_pick(const App *app)
-{
-    return app->depth == 1 &&
-           (app->views[0].kind == VIEW_SONGS ||
-            (app->views[0].kind == VIEW_HOME &&
-             (app->home_category == HOME_ALBUMS || app->home_category == HOME_ARTISTS)));
-}
-
-int app_most_presses(const App *app)
-{
-    if (app->locked) {
-        return 2;
-    }
-    return can_pick(app) ? 4 : 3;
-}
-
-/* The box starts at the letter of the highlighted row. */
+/* The box starts at the first letter of the list. */
 static void open_picker(App *app)
 {
-    if (!can_pick(app)) {
-        return;
-    }
-    Item item;
-    app->nav_focused = false;
     app->pick_key = 0;
-    if (focused_item(app, &item) && item_name(&item) != NULL) {
-        app->pick_key = (int16_t)letter_key(item_name(&item));
-    }
     app->picking = true;
     move_pick(app, 0);
 }
@@ -1190,7 +1228,14 @@ static void on_wheel(App *app, int steps)
         return;
     }
     if (app->nav_focused) {
-        app->nav_focus = clamp(app->nav_focus + steps, 1, 4);
+        if (app->nav_focus > 0) {
+            app->nav_focus = clamp(app->nav_focus + steps, 1, 4);
+            return;
+        }
+        app->home_category = (app->home_category + steps % HOME_CATEGORIES + HOME_CATEGORIES) %
+                             HOME_CATEGORIES;
+        switch_tab(app, 0);
+        focus_categories(app);
         return;
     }
     if (app->picking) {
@@ -1306,18 +1351,12 @@ void app_key(App *app, AppKey key, int amount)
     case APP_KEY_BACK:
         on_back(app);
         break;
-    case APP_KEY_HOME:
-        on_home(app);
-        break;
     case APP_KEY_HOLD:
         on_hold(app);
         break;
-    case APP_KEY_SEARCH:
-        open_picker(app);
-        break;
     case APP_KEY_VOLUME_HOLD:
         if (app_has_player(app)) {
-            do_control(app, amount > 0 ? CONTROL_PREVIOUS : CONTROL_NEXT);
+            do_control(app, amount > 0 ? CONTROL_NEXT : CONTROL_PREVIOUS);
         }
         break;
     case APP_KEY_VOLUME:
@@ -1344,6 +1383,7 @@ void app_init(App *app, uint32_t now_ms)
     app->now = now_ms;
     app->shown_second = UINT32_MAX;
     app->dirty = true;
+    focus_first_row(app);
 }
 
 /* With music loaded, a long press on a volume key skips a song on every screen. */
@@ -1554,6 +1594,9 @@ void app_import(App *app, const SavedImage *image)
         switch_tab(app, app->start_screen);
     } else if (app->start_screen == 3 && app_has_player(app)) {
         push_view(app, VIEW_PLAYER, 0);
+    } else {
+        focus_first_row(app);
+        follow_focus(app);
     }
     app->save_wanted = false;
     app->dirty = true;

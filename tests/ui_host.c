@@ -188,7 +188,7 @@ static int run(const char *directory, const char *token)
         return expect("tab", app.tab, token + 4);
     }
     if (strncmp(token, "bar:", 4) == 0) {
-        return expect("bottom bar", app.nav_focused, token + 4);
+        return expect("bottom bar", !app.nav_focused ? 0 : app.nav_focus == 0 ? 2 : 1, token + 4);
     }
     if (strncmp(token, "depth:", 6) == 0) {
         return expect("depth", app.depth, token + 6);
@@ -213,12 +213,6 @@ static int run(const char *directory, const char *token)
         app_key(&app, APP_KEY_SELECT, 0);
     } else if (strcmp(token, "back") == 0) {
         app_key(&app, APP_KEY_BACK, 0);
-    } else if (strcmp(token, "home") == 0) {
-        app_key(&app, APP_KEY_HOME, 0);
-    } else if (strncmp(token, "presses:", 8) == 0) {
-        return expect("most presses", app_most_presses(&app), token + 8);
-    } else if (strcmp(token, "search") == 0) {
-        app_key(&app, APP_KEY_SEARCH, 0);
     } else if (strncmp(token, "picking:", 8) == 0) {
         return expect("letter box", app.picking, token + 8);
     } else if (strcmp(token, "hold") == 0) {

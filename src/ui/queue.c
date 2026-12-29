@@ -142,18 +142,14 @@ void queue_cycle_repeat(Queue *queue)
                                                   : REPEAT_OFF;
 }
 
-QueueAdd queue_add(Queue *queue, int track)
+QueueAdd queue_add_next(Queue *queue, int track)
 {
     int next = queue->position + 1;
     if (queue->count == 0) {
         return QUEUE_ADD_FAILED;
     }
     if (next < queue->count && queue->order[next] == track) {
-        for (int index = next; index < queue->count - 1; index++) {
-            queue->order[index] = queue->order[index + 1];
-        }
-        queue->order[queue->count - 1] = (uint16_t)track;
-        return QUEUE_ADD_LAST;
+        return QUEUE_ADD_NEXT;
     }
     if (queue->count >= QUEUE_MAX) {
         return QUEUE_ADD_FAILED;
@@ -164,6 +160,16 @@ QueueAdd queue_add(Queue *queue, int track)
     queue->order[next] = (uint16_t)track;
     queue->source[queue->count++] = (uint16_t)track;
     return QUEUE_ADD_NEXT;
+}
+
+QueueAdd queue_add_last(Queue *queue, int track)
+{
+    if (queue->count == 0 || queue->count >= QUEUE_MAX) {
+        return QUEUE_ADD_FAILED;
+    }
+    queue->order[queue->count] = (uint16_t)track;
+    queue->source[queue->count++] = (uint16_t)track;
+    return QUEUE_ADD_LAST;
 }
 
 bool queue_jump(Queue *queue, int position)

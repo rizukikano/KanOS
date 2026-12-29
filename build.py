@@ -19,7 +19,9 @@ FLAGS = ["-std=c11", "-mcpu=cortex-m3", "-mthumb", "-Wall", "-Wextra", "-Werror"
 FAST_SOURCES = {"board/lcd.c", "board/memory.c", "board/sdmmc.c",
                 "media/alac.c", "media/eq.c", "media/flac.c", "media/mp3.c", "media/pcm_ring.c",
                 "ui/gfx.c"}
-LINK_FLAGS = ["-nostdlib", "-Wl,--gc-sections", f"-Wl,-T,{ROOT / 'link.ld'}"]
+# The code space is full: these save about 300 bytes, at a small cost in speed outside FAST_SOURCES.
+UI_SIZE_FLAGS = ["-fno-move-loop-invariants", "-fno-schedule-insns2"]
+LINK_FLAGS = ["-nostdlib", "-Wl,--gc-sections", "-Wl,--sort-section=alignment", f"-Wl,-T,{ROOT / 'link.ld'}"]
 
 
 def find_gcc():
@@ -62,10 +64,11 @@ def main():
     for source in sources:
         name = source.relative_to(ROOT / "src").as_posix() if ROOT / "src" in source.parents \
             else source.name
-        speed = "-O2" if name in FAST_SOURCES else "-Os"
+        speed = ["-O2"] if name in FAST_SOURCES else \
+            ["-Os", *UI_SIZE_FLAGS] if name.startswith("ui/") else ["-Os"]
         target = BUILD / "objects" / (name.replace("/", "_") + ".o")
         target.parent.mkdir(exist_ok=True)
-        subprocess.run([str(gcc), *FLAGS, speed, f"-DFIRMWARE_VERSION={args.version}", *includes, "-c",
+        subprocess.run([str(gcc), *FLAGS, *speed, f"-DFIRMWARE_VERSION={args.version}", *includes, "-c",
                         str(source), "-o", str(target)],
                        check=True)
         objects.append(target)

@@ -17,31 +17,25 @@ static Gesture report(ButtonGesture *button, Gesture gesture)
     return gesture;
 }
 
-static Gesture on_press(ButtonGesture *button, uint32_t now_ms, int most)
+static Gesture on_press(ButtonGesture *button, uint32_t now_ms)
 {
     bool quick = now_ms - button->released_at <= GESTURE_DOUBLE_MS;
     button->down = true;
     button->pressed_at = now_ms;
-    /* Presses that run on after a triple are part of it. */
-    if (quick && button->reported && button->presses >= 3) {
-        return GESTURE_NONE;
-    }
     if (button->reported || !quick) {
         button->presses = 0;
     }
     button->reported = false;
     button->presses++;
-    /* GESTURE_TAP to GESTURE_QUAD equal their press counts. */
-    return button->presses >= most ? report(button, (Gesture)button->presses) : GESTURE_NONE;
+    /* A second press is reported at once; a lone one only when no second can follow. */
+    return button->presses == 2 ? report(button, GESTURE_DOUBLE) : GESTURE_NONE;
 }
 
-/* most: the highest press count that means something here: 2, 3 or 4. That many presses are reported
-   at once; fewer are reported only once no further press can follow. */
-Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms, int most)
+Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now_ms)
 {
     bool down = debounce(&button->debounce, raw_down, now_ms);
     if (down && !button->down) {
-        return on_press(button, now_ms, most);
+        return on_press(button, now_ms);
     }
     if (!down && button->down) {
         button->down = false;
@@ -56,7 +50,7 @@ Gesture button_gesture_update(ButtonGesture *button, bool raw_down, uint32_t now
         return held ? report(button, GESTURE_HOLD) : GESTURE_NONE;
     }
     if (now_ms - button->released_at > GESTURE_DOUBLE_MS) {
-        return report(button, (Gesture)button->presses);
+        return report(button, GESTURE_TAP);
     }
     return GESTURE_NONE;
 }

@@ -35,8 +35,6 @@ typedef enum AppKey {
     APP_KEY_WHEEL,
     APP_KEY_SELECT,
     APP_KEY_BACK,
-    APP_KEY_HOME,
-    APP_KEY_SEARCH,
     APP_KEY_HOLD,
     APP_KEY_VOLUME,
     APP_KEY_VOLUME_HOLD
@@ -55,8 +53,20 @@ typedef enum ViewKind {
     VIEW_DIAGNOSTICS,
     VIEW_USB,
     VIEW_PLAYER_MENU,
+    VIEW_ROW_MENU,
     VIEW_PLAYER
 } ViewKind;
+
+/* The arg of a VIEW_ROW_MENU: what the held row was (low bits) and which one (the rest). */
+typedef enum RowTarget {
+    ROW_TRACK,        /* a track id */
+    ROW_QUEUE_TRACK,  /* a position in the play queue */
+    ROW_DEVICE        /* a Bluetooth list index */
+} RowTarget;
+
+#define ROW_ARG(target, value) ((value) << 2 | (target))
+#define ROW_ARG_TARGET(arg) ((arg) & 3)
+#define ROW_ARG_VALUE(arg) ((arg) >> 2)
 
 typedef enum HomeCategory {
     HOME_ALBUMS,
@@ -100,7 +110,7 @@ typedef struct App {
     int depth;
     int tab;
     bool nav_focused;
-    int nav_focus;
+    int nav_focus; /* 0 is Home's categories, 1 to 4 the tabs */
     int home_category;
     bool adjusting;
     uint8_t brightness;
@@ -175,8 +185,6 @@ uint32_t app_scrub_target(const App *app);
 bool app_take_power_off(App *app);
 void app_set_playing(App *app, bool playing);
 void app_lock(App *app);
-/* How many quick OK presses mean something on the current screen. */
-int app_most_presses(const App *app);
 int app_unlock_progress(const App *app);
 void app_export(const App *app, SavedImage *image);
 void app_import(App *app, const SavedImage *image);

@@ -79,10 +79,6 @@ static void push_gesture(Gesture gesture)
         push_event(APP_KEY_SELECT, 0);
     } else if (gesture == GESTURE_DOUBLE) {
         push_event(APP_KEY_BACK, 0);
-    } else if (gesture == GESTURE_TRIPLE) {
-        push_event(APP_KEY_HOME, 0);
-    } else if (gesture == GESTURE_QUAD) {
-        push_event(APP_KEY_SEARCH, 0);
     } else if (gesture == GESTURE_HOLD) {
         push_event(APP_KEY_HOLD, 0);
     }
@@ -217,7 +213,7 @@ static void poll_input(void)
     uint32_t now = millis();
     Keys keys = keys_poll();
     wheel_steps += keys_take_wheel_steps();
-    push_gesture(button_gesture_update(&ok_button, keys.ok, now, app_most_presses(&app)));
+    push_gesture(button_gesture_update(&ok_button, keys.ok, now));
     bool holds = app_volume_holds(&app);
     push_volume_key(volume_key_update(&volume_up, keys.volume_up, now, holds), 1);
     push_volume_key(volume_key_update(&volume_down, keys.volume_down, now, holds), -1);
